@@ -3,14 +3,14 @@
 import { format } from "date-fns";
 import { Check, ChevronLeft, ChevronRight, Copy, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 import type { UserSettings, WorkLogEntry } from "@/lib/types";
 import { useReleaseTasksWhen } from "@/components/use-task-load-order";
 import { WorklogSlot, type SlotStatus } from "@/components/worklog-slot";
 import { useTaskData } from "@/components/task-data-provider";
-import { beginSnapshotMutation, finishSnapshotMutation, loadWorklogSnapshot, quarantineSnapshots, readSnapshotTicket, saveWorklogSnapshot, type WorklogSnapshot } from "@/lib/task-snapshots";
-import { shouldRetryTaskRead, taskRetryDelay } from "@/lib/task-recovery";
+import { beginSnapshotMutation, finishSnapshotMutation, quarantineSnapshots, type WorklogSnapshot } from "@/lib/task-snapshots";
+import { useWorklogView } from "@/components/use-worklog-view";
 import { WorklogProgress } from "@/components/worklog-progress";
 import {
   currentShiftDay, dayAsText, dayIso, dayLayout, loggedCount, parseDay, scheduleSlots,
@@ -43,26 +43,16 @@ function withEntry(entries: WorkLogEntry[] | undefined, entry: WorkLogEntry) {
 
 export default function WorklogPage() {
   const qc = useQueryClient();
-  const { session, cacheEnabled } = useTaskData();
+  const { session } = useTaskData();
   const userId = session.user.id;
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  const [snapshot, setSnapshot] = useState<WorklogSnapshot | null>(null);
-  const [online, setOnline] = useState(true);
-  useEffect(() => {
-    const update = () => setOnline(navigator.onLine);
-    update(); window.addEventListener("online", update); window.addEventListener("offline", update);
-    return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); };
-  }, []);
-  useEffect(() => {
-    let active = true;
-    setSnapshot(null);
-    if (cacheEnabled) void loadWorklogSnapshot(userId, timezone).then((value) => { if (active) setSnapshot(value); }).catch(() => {});
-    return () => { active = false; };
-  }, [userId, timezone, cacheEnabled]);
   const now = useNow();
   const today = dayIso(now);
   const days = useMemo(() => windowDays(today), [today]);
   const [picked, setPicked] = useState<string | null>(null);
+  useEffect(() => {
+    setPicked(new URLSearchParams(window.location.search).get("day"));
+  }, []);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState("");
   const [celebration, setCelebration] = useState(false);
@@ -70,25 +60,9 @@ export default function WorklogPage() {
   useEffect(() => { if (!celebration) return; const timer = setTimeout(() => setCelebration(false), 4500); return () => clearTimeout(timer); }, [celebration]);
 
   // Shares the cache entry the dashboard shell fills, so settings load once.
-  const workQuery = useQuery({
-    queryKey: ["worklog", userId, timezone, days[0], today],
-    retry: shouldRetryTaskRead, retryDelay: taskRetryDelay,
-    queryFn: async ({ signal }) => {
-      const ticket = await readSnapshotTicket(userId).catch(() => null);
-      const [settings, entries] = await Promise.all([
-        qc.fetchQuery({ queryKey: ["settings"], queryFn: () => api<UserSettings>("/settings", {}, { expectedUserId: userId }), staleTime: 30_000 }),
-        api<WorkLogEntry[]>(`/worklog?today=${today}`, { signal }, { expectedUserId: userId }),
-      ]);
-      signal.throwIfAborted();
-      const value: WorklogSnapshot = { version: 1, userId, timezone, today, fetchedAt: Date.now(), start: settings.work_start_hour, end: settings.work_end_hour, goal: settings.work_weekly_goal_hours ?? null, entries };
-      if (ticket) await saveWorklogSnapshot(ticket, value).catch(() => {});
-      return value;
-    },
-  });
+  const { workQuery, view, online, setSnapshot } = useWorklogView(today, timezone);
   // This page's data goes first; the task list loads once it has arrived (or failed).
   useReleaseTasksWhen(workQuery.isFetched);
-  const rejected = workQuery.error instanceof ApiError && (workQuery.error.status === 401 || workQuery.error.status === 403);
-  const view = rejected ? null : workQuery.data ?? (cacheEnabled && snapshot?.userId === userId && snapshot.timezone === timezone ? snapshot : null);
   const start = view?.start;
   const end = view?.end;
   const ready = Boolean(view);

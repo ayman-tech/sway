@@ -22,6 +22,7 @@ export function TaskCard({
   onOpen,
   onComplete,
   onDelete,
+  compact = false,
   disabled = false,
   completeDisabled = disabled,
   leaving = false,
@@ -30,6 +31,7 @@ export function TaskCard({
   onOpen: (task: Task) => void;
   onComplete: (task: Task) => Promise<unknown>;
   onDelete: (task: Task) => Promise<void>;
+  compact?: boolean;
   disabled?: boolean;
   completeDisabled?: boolean;
   leaving?: boolean;
@@ -52,7 +54,10 @@ export function TaskCard({
         ) : null}
         <div className="min-w-0 flex-1">
           <button disabled={disabled} aria-label={`Open ${task.title}`} className="task-card-open" onClick={() => onOpen(task)} type="button">
-          <div className="flex flex-wrap items-center gap-2 text-left">
+          {compact ? <span className="flex w-full flex-wrap items-center justify-between gap-x-2 text-left">
+            <strong className="min-w-0 break-words">{task.title}</strong>
+            <span className="text-xs text-[var(--muted)]">{taskTime(task)}</span>
+          </span> : <><div className="flex flex-wrap items-center gap-2 text-left">
             <h3 className="font-bold">{task.title}</h3>
             {task.source === "google" ? (
               <span className="rounded-full bg-[#eef4ff] px-2 py-1 text-xs font-bold text-[#3538cd]">Google</span>
@@ -61,9 +66,9 @@ export function TaskCard({
               <span className="rounded-full bg-[#f2f4f7] px-2 py-1 text-xs font-bold text-[#475467]">Repeats</span>
             ) : null}
           </div>
-          <p className="mt-2 text-left text-sm font-bold text-[var(--accent)]">{taskTime(task)}</p>
+          <p className="mt-2 text-left text-sm font-bold text-[var(--accent)]">{taskTime(task)}</p></>}
           </button>
-          {task.description ? (
+          {!compact && task.description ? (
             <p className="task-card-description mt-1 whitespace-pre-wrap text-sm text-[#667085]">
               <LinkedText text={task.description} />
             </p>

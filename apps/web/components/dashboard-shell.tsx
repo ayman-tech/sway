@@ -9,6 +9,7 @@ import {
   CalendarDays,
   CheckCircle2,
   ListTodo,
+  House,
   LogOut,
   MoreHorizontal,
   NotebookPen,
@@ -30,9 +31,10 @@ import { useTaskData } from "@/components/task-data-provider";
 import { useAfterFirstTaskLoad } from "@/components/use-task-load-order";
 
 const items = [
+  { href: "/dashboard/overview", label: "Overview", icon: House },
   { href: "/dashboard/tasks", label: "Tasks", icon: ListTodo },
-  { href: "/dashboard/calendar", label: "Calendar", icon: CalendarDays },
   { href: "/dashboard/worklog", label: "Work log", icon: NotebookPen },
+  { href: "/dashboard/calendar", label: "Calendar", icon: CalendarDays },
   { href: "/dashboard/availability", label: "Availability", icon: CalendarCheck },
   { href: "/dashboard/completed", label: "Completed", icon: CheckCircle2 },
   { href: "/dashboard/settings", label: "Settings", icon: Settings },
@@ -178,6 +180,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       <header className="mobile-topbar lg:hidden">
+        {pathname === "/dashboard/overview" && <span className="flex items-center gap-1.5 font-bold"><SwayLogo size={22} /> Sway</span>}
         <h1>{pageTitle}</h1>
         <button aria-label="Open account menu" className="mobile-avatar" onClick={() => setMoreOpen(true)} type="button">
           {initials}
@@ -185,7 +188,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       </header>
 
       <main className="dashboard-main min-w-0 px-4 pt-4 lg:px-8 lg:py-6">
-        {!taskData.canWrite && !pathname.endsWith("/tasks") && !pathname.endsWith("/worklog") ? <div role="status" className="panel mb-4 p-3 text-sm">Task changes are available after refreshing from Sway. <button className="btn btn-secondary mt-2" disabled={taskData.fetching} onClick={taskData.retry}>{taskData.fetching ? "Updating…" : "Retry"}</button></div> : null}
+        {!taskData.canWrite && !pathname.endsWith("/overview") && !pathname.endsWith("/tasks") && !pathname.endsWith("/worklog") ? <div role="status" className="panel mb-4 p-3 text-sm">Task changes are available after refreshing from Sway. <button className="btn btn-secondary mt-2" disabled={taskData.fetching} onClick={taskData.retry}>{taskData.fetching ? "Updating…" : "Retry"}</button></div> : null}
         {signOutError ? <p role="alert" className="panel mb-4 p-4">{signOutError}</p> : null}
         <ReminderPoller />
         <GoogleSyncTrigger shellReady={shellSettingsSettled} />

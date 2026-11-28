@@ -1,6 +1,7 @@
 // Which page Sway opens first. A per-device display preference, kept in this browser only.
 
 export const START_VIEWS = [
+  { value: "overview", label: "Overview", href: "/dashboard/overview" },
   { value: "tasks", label: "Tasks", href: "/dashboard/tasks" },
   { value: "calendar", label: "Calendar", href: "/dashboard/calendar" },
   { value: "worklog", label: "Work log", href: "/dashboard/worklog" },
@@ -10,7 +11,7 @@ export const START_VIEWS = [
 
 export type StartView = (typeof START_VIEWS)[number]["value"];
 
-export const DEFAULT_START_VIEW: StartView = "tasks";
+export const DEFAULT_START_VIEW: StartView = "overview";
 const STORAGE_KEY = "sway-start-view";
 
 export function isStartView(value: unknown): value is StartView {

@@ -226,6 +226,26 @@ def later_for(user: CurrentUser, start_date: date, end_date: date, timezone_name
     return sorted(tasks, key=lambda task: (due(task), task.due_at is None, task.due_at or datetime.max.replace(tzinfo=timezone.utc), task.id))
 
 
+def completed_due_count(user: CurrentUser, day: date, timezone_name: str) -> int:
+    try:
+        zone = ZoneInfo(timezone_name)
+        midnight = datetime.combine(day, datetime.min.time(), zone)
+        start = midnight.astimezone(timezone.utc).isoformat()
+        end = (midnight + timedelta(days=1)).astimezone(timezone.utc).isoformat()
+    except (ValueError, ZoneInfoNotFoundError, OverflowError):
+        raise HTTPException(400, "Invalid day or timezone.")
+    with timed_stage("supabase.tasks.completed_due_count"):
+        result = (
+            user.client.table("tasks").select("id", count="exact", head=True)
+            .eq("user_id", user.id).eq("status", TaskStatus.COMPLETED).is_("deleted_at", "null")
+            .or_(f'due_date.eq.{day},and(due_at.gte."{start}",due_at.lt."{end}")')
+            .execute()
+        )
+    if result.count is None:
+        raise HTTPException(503, "Completed task count unavailable.")
+    return result.count
+
+
 def completed_for(user: CurrentUser):
     store = TaskStore(user)
     store.purge_old_completed()

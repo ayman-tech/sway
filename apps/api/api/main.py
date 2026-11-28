@@ -61,6 +61,7 @@ from api.tasks import (
     calendar_for,
     complete_task,
     completed_for,
+    completed_due_count,
     create_task,
     delete_task,
     groups_for,
@@ -250,6 +251,11 @@ def get_groups(timezone_name: str = "UTC", user: CurrentUser = Depends(get_curre
 @app.get("/tasks/later", response_model=list[TaskOut])
 def get_later(start_date: date, end_date: date, timezone_name: str = "UTC", user: CurrentUser = Depends(get_current_user)) -> list[TaskOut]:
     return [task_out(task) for task in later_for(user, start_date, end_date, timezone_name)]
+
+
+@app.get("/tasks/completed/count")
+def get_completed_due_count(day: date, timezone_name: str = "UTC", user: CurrentUser = Depends(get_current_user)) -> int:
+    return completed_due_count(user, day, timezone_name)
 
 
 @app.get("/tasks/completed", response_model=list[TaskGroupOut])

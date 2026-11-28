@@ -75,3 +75,23 @@ def test_later_uses_authenticated_user_store(monkeypatch):
         result = tasks.later_for(SimpleNamespace(id=owner), date(2026, 12, 1), date(2026, 12, 2), "UTC")
         assert result[0].title == owner
     assert seen == ["a", "b"]
+
+
+def test_completed_count_uses_local_due_day_and_authenticated_owner():
+    from unittest.mock import Mock
+
+    query = Mock()
+    for method in (query.select, query.eq, query.is_, query.or_):
+        method.return_value = query
+    query.execute.return_value.count = 2
+    user = SimpleNamespace(id="owner", client=Mock())
+    user.client.table.return_value = query
+
+    assert tasks.completed_due_count(user, date(2026, 11, 1), "America/New_York") == 2
+    query.select.assert_called_once_with("id", count="exact", head=True)
+    query.eq.assert_any_call("user_id", "owner")
+    query.eq.assert_any_call("status", "completed")
+    query.is_.assert_called_once_with("deleted_at", "null")
+    query.or_.assert_called_once_with(
+        'due_date.eq.2026-11-01,and(due_at.gte."2026-11-01T04:00:00+00:00",due_at.lt."2026-11-02T05:00:00+00:00")'
+    )

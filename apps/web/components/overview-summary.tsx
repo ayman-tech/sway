@@ -6,14 +6,32 @@ import { useTaskData } from "@/components/task-data-provider";
 import { useAfterFirstTaskLoad } from "@/components/use-task-load-order";
 import { useWorklogView } from "@/components/use-worklog-view";
 import { api } from "@/lib/api";
-import { parseDay, windowDays, worklogProgress } from "@/lib/worklog";
+import { WorklogSlot } from "./worklog-slot";
+import { useNow } from "./use-now";
+import { useWorklogSave } from "./use-worklog-save";
+import type { UserSettings } from "@/lib/types";
+import { currentShiftDay, scheduleSlots, parseDay, windowDays, worklogProgress } from "@/lib/worklog";
 
 export function OverviewSummary({ today, timezone, pendingToday }: {
   today: string; timezone: string; pendingToday?: number;
 }) {
   const { session } = useTaskData();
   const ready = useAfterFirstTaskLoad();
-  const { view, workQuery } = useWorklogView(today, timezone, ready);
+  const { view, workQuery, online, setSnapshot } = useWorklogView(today, timezone, ready);
+  const now = useNow();
+  const hour = now.getHours();
+  // Observe the settings read already shared by the shell and work log. This
+  // lets a first-time visitor type as soon as their schedule is available.
+  const { data: settings } = useQuery({
+    queryKey: ["settings"],
+    queryFn: ({ signal }) => api<UserSettings>("/settings", { signal }, { expectedUserId: session.user.id }),
+    enabled: false,
+  });
+  const start = settings?.work_start_hour ?? view?.start;
+  const end = settings?.work_end_hour ?? view?.end;
+  const shift = start !== undefined && end !== undefined && scheduleSlots(start, end).includes(hour)
+    ? currentShiftDay(now, start, end) : null;
+  const { saveEntry, statusFor, pendingNoteFor, retryFailedSaves, hasFailedSaves } = useWorklogSave(session.user.id, today, timezone, online, setSnapshot);
   const completed = useQuery({
     queryKey: ["completed", "due-count", session.user.id, today, timezone],
     enabled: ready,
@@ -69,11 +87,24 @@ export function OverviewSummary({ today, timezone, pendingToday }: {
           )}
         </Link>
         {view && !workQuery.data && <small>Saved work log</small>}
-        {(completed.isError || workQuery.isError) && <button className="btn btn-secondary mt-2" onClick={() => {
+        {hasFailedSaves && <p role="status" className="mt-2 text-sm text-[var(--muted)]">Some work log changes weren’t saved.</p>}
+        {(completed.isError || workQuery.isError || hasFailedSaves) && <button className="btn btn-secondary mt-2" disabled={!online} onClick={() => {
           if (completed.isError) void completed.refetch();
-          if (workQuery.isError) void workQuery.refetch();
-        }}>Retry progress</button>}
+          if (!retryFailedSaves() && workQuery.isError) void workQuery.refetch();
+        }}>Retry</button>}
       </div>
+      {shift && (
+        <div className="max-w-3xl">
+          <WorklogSlot
+            key={`${session.user.id}:${shift}:${hour}`}
+            day={shift} hour={hour} current labelPrefix="Current hour · "
+            serverNote={view?.entries.find(entry => entry.entry_date === shift && entry.hour_slot === hour)?.note ?? ""}
+            pendingNote={pendingNoteFor(shift, hour)}
+            status={statusFor(shift, hour)} readOnly={!online} onSave={saveEntry}
+          />
+          {!online && <p className="mt-1 text-xs text-[var(--muted)]">Reconnect to save changes.</p>}
+        </div>
+      )}
     </header>
   );
 }

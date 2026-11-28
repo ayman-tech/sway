@@ -3,43 +3,21 @@
 import { format } from "date-fns";
 import { Check, ChevronLeft, ChevronRight, Copy, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
-import type { UserSettings, WorkLogEntry } from "@/lib/types";
+import type { UserSettings } from "@/lib/types";
 import { useReleaseTasksWhen } from "@/components/use-task-load-order";
-import { WorklogSlot, type SlotStatus } from "@/components/worklog-slot";
+import { WorklogSlot } from "@/components/worklog-slot";
 import { useTaskData } from "@/components/task-data-provider";
 import { beginSnapshotMutation, finishSnapshotMutation, quarantineSnapshots, type WorklogSnapshot } from "@/lib/task-snapshots";
 import { useWorklogView } from "@/components/use-worklog-view";
+import { useNow } from "@/components/use-now";
+import { useWorklogSave } from "@/components/use-worklog-save";
 import { WorklogProgress } from "@/components/worklog-progress";
 import {
   currentShiftDay, dayAsText, dayIso, dayLayout, loggedCount, parseDay, scheduleSlots,
   windowDays, worklogProgress,
 } from "@/lib/worklog";
-
-type SaveVars = { day: string; hour: number; note: string; today: string };
-
-const SAVE_KEY = ["worklog-save"];
-
-function useNow() {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const tick = () => setNow(new Date());
-    const timer = setInterval(tick, 60_000);
-    const onVisible = () => { if (document.visibilityState === "visible") tick(); };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, []);
-  return now;
-}
-
-function withEntry(entries: WorkLogEntry[] | undefined, entry: WorkLogEntry) {
-  const rest = (entries ?? []).filter((e) => !(e.entry_date === entry.entry_date && e.hour_slot === entry.hour_slot));
-  return entry.note ? [...rest, entry] : rest;
-}
 
 export default function WorklogPage() {
   const qc = useQueryClient();
@@ -66,51 +44,19 @@ export default function WorklogPage() {
   const start = view?.start;
   const end = view?.end;
   const ready = Boolean(view);
-  const canEdit = Boolean(workQuery.data && !workQuery.error && online);
+  const canEditNotes = ready && online;
+  const canEditGoal = Boolean(workQuery.data && !workQuery.error && online);
 
   const shiftDay = start !== undefined && end !== undefined ? currentShiftDay(now, start, end) : today;
   const day = picked && days.includes(picked) ? picked : shiftDay;
   const dayIndex = days.indexOf(day);
 
-  const save = useMutation({
-    mutationKey: SAVE_KEY,
-    scope: { id: "worklog-save" },
-    mutationFn: async ({ day, hour, note, today }: SaveVars) => {
-      if (!canEdit || !navigator.onLine) throw new Error("Refresh the work log before saving.");
-      const ticket = await beginSnapshotMutation(userId).catch(() => { quarantineSnapshots(); return null; });
-      try { return await api<WorkLogEntry>(`/worklog/${day}/${hour}`, { method: "PUT", body: JSON.stringify({ note, today }) }, { expectedUserId: userId }); }
-      finally { if (ticket) await finishSnapshotMutation(ticket).catch(quarantineSnapshots); }
-    },
-    // A fetch already in flight could return the note from before this save.
-    onMutate: () => { setSnapshot(null); return qc.cancelQueries({ queryKey: ["worklog"] }); },
-    onSuccess: (entry) => {
-      const key = ["worklog", userId, timezone, days[0], today];
-      const old = qc.getQueryData<WorklogSnapshot>(key);
-      if (!old) return;
-      const entries = withEntry(old.entries, entry);
+  const { saveEntry, statusFor, pendingNoteFor, retryFailedSaves, hasFailedSaves } = useWorklogSave(userId, today, timezone, canEditNotes, setSnapshot, (old, entries) => {
       const badge = `${userId}:${today}:${old.goal}`;
       if (old.goal && worklogProgress(days, old.entries).total < old.goal && worklogProgress(days, entries).total >= old.goal && !celebrated.current.has(badge)) {
         celebrated.current.add(badge); setCelebration(true);
       }
-      qc.setQueryData(key, { ...old, entries });
-    },
-    onSettled: () => { void qc.invalidateQueries({ queryKey: ["worklog"] }); },
   });
-  const saveEntry = (entryDay: string, hour: number, note: string) =>
-    save.mutate({ day: entryDay, hour, note, today });
-
-  const saves = useMutationState({
-    filters: { mutationKey: SAVE_KEY },
-    select: (mutation) => ({ status: mutation.state.status, vars: mutation.state.variables as SaveVars | undefined }),
-  });
-  const statusFor = (entryDay: string, hour: number): SlotStatus => {
-    let result: SlotStatus = "idle";
-    for (const { status, vars } of saves) {
-      if (vars?.day !== entryDay || vars.hour !== hour) continue;
-      result = status === "pending" ? "saving" : status === "error" ? "error" : status === "success" ? "saved" : result;
-    }
-    return result;
-  };
 
   const notes = useMemo(() => {
     const map = new Map<number, string>();
@@ -133,7 +79,7 @@ export default function WorklogPage() {
     setJumpHour(false);
   }, [jumpHour, shiftDay, now]);
   const saveGoal = async (goal: number | null) => {
-    if (!canEdit || !navigator.onLine) throw new Error("Refresh your work log before changing the goal.");
+    if (!canEditGoal || !navigator.onLine) throw new Error("Refresh your work log before changing the goal.");
     const ticket = await beginSnapshotMutation(userId).catch(() => { quarantineSnapshots(); return null; });
     try {
       const settings = await api<UserSettings>("/settings", { method: "PATCH", body: JSON.stringify({ work_weekly_goal_hours: goal }) }, { expectedUserId: userId });
@@ -160,7 +106,9 @@ export default function WorklogPage() {
   const error = workQuery.error;
   const waitingForNetwork = !online || workQuery.fetchStatus === "paused";
   const retrying = workQuery.isFetching;
-  const retry = () => { void workQuery.refetch(); };
+  const retry = () => {
+    if (!(canEditNotes && retryFailedSaves()) && error) void workQuery.refetch();
+  };
 
   const renderSlot = (hour: number) => (
     <WorklogSlot
@@ -171,7 +119,8 @@ export default function WorklogPage() {
       onSave={saveEntry}
       serverNote={notes.get(hour) ?? ""}
       status={statusFor(day, hour)}
-      readOnly={!canEdit}
+      pendingNote={pendingNoteFor(day, hour)}
+      readOnly={!canEditNotes}
     />
   );
 
@@ -183,7 +132,7 @@ export default function WorklogPage() {
       </div>
 
       <div className="worklog-layout">
-      {ready ? <WorklogProgress days={days} day={day} logged={logged} scheduled={slots.length} extra={layout.extra.length} progress={progress} goal={view?.goal ?? null} canEdit={canEdit} onSelect={setPicked} onGoal={saveGoal} celebration={celebration} /> : null}
+      {ready ? <WorklogProgress days={days} day={day} logged={logged} scheduled={slots.length} extra={layout.extra.length} progress={progress} goal={view?.goal ?? null} canEdit={canEditGoal} onSelect={setPicked} onGoal={saveGoal} celebration={celebration} /> : null}
       <div className="worklog-editor space-y-4">
       <div className="flex items-center justify-between gap-3">
         <p className="min-w-0 truncate text-lg font-bold text-[var(--foreground)]">{dayLabel}</p>
@@ -207,10 +156,10 @@ export default function WorklogPage() {
         </div>
       </div>
 
-      {ready && (!canEdit || retrying) ? <div role="status" className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]">
-        <span>{waitingForNetwork ? "Saved work log · Waiting for connection…" : retrying ? "Syncing work log…" : "Saved work log · Couldn’t sync"} · Last sync: {new Date(view!.fetchedAt).toLocaleString()}</span>
-        {!retrying && !waitingForNetwork ? <button className="btn btn-secondary" onClick={retry}>Retry</button> : null}
-        {!canEdit ? <span>Read-only until refreshed.</span> : null}
+      {ready && (waitingForNetwork || error || retrying || hasFailedSaves) ? <div role="status" className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]">
+        <span>{waitingForNetwork ? "Saved work log · Waiting for connection…" : retrying ? "Syncing work log…" : error ? "Saved work log · Couldn’t sync" : "Some changes weren’t saved"} · Last sync: {new Date(view!.fetchedAt).toLocaleString()}</span>
+        {!waitingForNetwork && (hasFailedSaves || (error && !retrying)) ? <button className="btn btn-secondary" onClick={retry}>Retry</button> : null}
+        {waitingForNetwork ? <span>Reconnect to edit.</span> : null}
       </div> : null}
 
       {!ready && !error ? (

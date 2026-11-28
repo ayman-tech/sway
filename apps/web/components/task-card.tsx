@@ -56,7 +56,11 @@ export function TaskCard({
           <button disabled={disabled} aria-label={`Open ${task.title}`} className="task-card-open" onClick={() => onOpen(task)} type="button">
           {compact ? <span className="flex w-full flex-wrap items-center justify-between gap-x-2 text-left">
             <strong className="min-w-0 break-words">{task.title}</strong>
-            <span className="text-xs text-[var(--muted)]">{taskTime(task)}</span>
+            {task.due_at ? (
+              <time className="text-xs text-[var(--muted)]" dateTime={task.due_at}>
+                {new Date(task.due_at).toLocaleTimeString([], { timeStyle: "short" })}
+              </time>
+            ) : null}
           </span> : <><div className="flex flex-wrap items-center gap-2 text-left">
             <h3 className="font-bold">{task.title}</h3>
             {task.source === "google" ? (

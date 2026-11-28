@@ -1169,6 +1169,11 @@ select {
     border-bottom: 1px solid var(--line);
   }
 
+  .task-editor-quick-dates .btn {
+    padding-inline: 8px;
+    font-size: 0.75rem;
+  }
+
   .task-editor-fields {
     flex: 1;
     min-height: 0;

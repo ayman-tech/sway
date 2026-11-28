@@ -241,9 +241,9 @@ export function TaskEditorModal({
         role="dialog"
         tabIndex={-1}
       >
-        <div className="task-editor-heading mb-3 flex items-start justify-between gap-4">
+        <div className="task-editor-heading mb-3 flex flex-wrap items-center justify-between gap-1 lg:gap-3">
           <div>
-            <h2 className="text-xl font-black" id="task-editor-title">
+            <h2 className="text-base font-black lg:text-xl" id="task-editor-title">
               {mode === "create" ? "New Task" : readOnly ? "Google Calendar event" : "Edit Task"}
             </h2>
             {task?.source === "google" ? (
@@ -252,7 +252,22 @@ export function TaskEditorModal({
               </p>
             ) : null}
           </div>
-          <button aria-label="Close task editor" className="icon-button" onClick={onClose} type="button">
+          {mode === "create" && (
+            <div aria-label="Quick due dates" className="task-editor-quick-dates ml-auto flex shrink-0 gap-1 lg:gap-2" role="group">
+              {[["Today", today], ["Tomorrow", tomorrow]].map(([label, value]) => (
+                <button
+                  aria-pressed={date === value}
+                  className={`btn ${date === value ? "btn-primary" : "btn-secondary"}`}
+                  key={label}
+                  onClick={() => setDate(value)}
+                  type="button"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          <button aria-label="Close task editor" className="icon-button shrink-0" onClick={onClose} type="button">
             <X size={18} />
           </button>
         </div>
@@ -288,21 +303,6 @@ export function TaskEditorModal({
               value={description}
             />
           </label>
-          {mode === "create" && (
-            <div aria-label="Quick due dates" className="flex flex-wrap gap-2" role="group">
-              {[["Today", today], ["Tomorrow", tomorrow]].map(([label, value]) => (
-                <button
-                  aria-pressed={date === value}
-                  className={`btn ${date === value ? "btn-primary" : "btn-secondary"}`}
-                  key={label}
-                  onClick={() => setDate(value)}
-                  type="button"
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
           <div className="task-editor-grid grid grid-cols-2 gap-2">
             <label className="block">
               <input aria-label="Due date" className="field" disabled={readOnly} onChange={(event) => setDate(event.target.value)} type="date" value={date} />

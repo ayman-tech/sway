@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2, X } from "lucide-react";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
+import { addTaskDays, localDay } from "@/lib/task-view";
 import type { Task } from "@/lib/types";
 import { useDialogBehavior } from "@/components/use-dialog-behavior";
 import { useTaskData } from "@/components/task-data-provider";
@@ -128,6 +129,9 @@ export function TaskEditorModal({
   const [repeatUntil, setRepeatUntil] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const notesRef = useRef<HTMLTextAreaElement>(null);
+  const fieldsRef = useRef<HTMLDivElement>(null);
   const dialogRef = useDialogBehavior<HTMLFormElement>(open, onClose);
 
   useEffect(() => {
@@ -144,7 +148,36 @@ export function TaskEditorModal({
     setSaving(false);
   }, [open, task]);
 
+  useEffect(() => {
+    const overlay = overlayRef.current;
+    const viewport = window.visualViewport;
+    if (!open || !overlay || !viewport) return;
+
+    const fitEditor = () => {
+      overlay.style.setProperty("--task-viewport-top", `${viewport.offsetTop}px`);
+      overlay.style.setProperty("--task-viewport-height", `${viewport.height}px`);
+      if (!window.matchMedia("(width < 1024px)").matches) return;
+      const fields = fieldsRef.current;
+      const focused = document.activeElement;
+      if (!fields || !focused || !fields.contains(focused)) return;
+      const field = focused.getBoundingClientRect();
+      const bounds = fields.getBoundingClientRect();
+      if (field.top < bounds.top + 4) fields.scrollTop += field.top - bounds.top - 4;
+      else if (field.bottom > bounds.bottom - 4) fields.scrollTop += field.bottom - bounds.bottom + 4;
+    };
+    fitEditor();
+    viewport.addEventListener("resize", fitEditor);
+    viewport.addEventListener("scroll", fitEditor);
+    return () => {
+      viewport.removeEventListener("resize", fitEditor);
+      viewport.removeEventListener("scroll", fitEditor);
+    };
+  }, [open]);
+
   if (!open) return null;
+
+  const today = localDay(new Date(), deviceTimezone());
+  const tomorrow = addTaskDays(today, 1);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -193,7 +226,8 @@ export function TaskEditorModal({
 
   return (
     <div
-      className="responsive-dialog-overlay"
+      className="responsive-dialog-overlay task-editor-overlay"
+      ref={overlayRef}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !saving) onClose();
       }}
@@ -207,7 +241,7 @@ export function TaskEditorModal({
         role="dialog"
         tabIndex={-1}
       >
-        <div className="mb-3 flex items-start justify-between gap-4">
+        <div className="task-editor-heading mb-3 flex items-start justify-between gap-4">
           <div>
             <h2 className="text-xl font-black" id="task-editor-title">
               {mode === "create" ? "New Task" : readOnly ? "Google Calendar event" : "Edit Task"}
@@ -223,13 +257,19 @@ export function TaskEditorModal({
           </button>
         </div>
 
-        <div className="space-y-2">
+        <div className="task-editor-fields space-y-2" ref={fieldsRef}>
           <label className="block">
             <input
               aria-label="Task title"
               className="field"
               data-dialog-initial-focus={!readOnly ? true : undefined}
               disabled={readOnly}
+              enterKeyHint="next"
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.nativeEvent.isComposing || !window.matchMedia("(width < 1024px)").matches) return;
+                event.preventDefault();
+                notesRef.current?.focus();
+              }}
               onChange={(event) => setTitle(event.target.value)}
               placeholder="Title"
               required={!readOnly}
@@ -240,12 +280,29 @@ export function TaskEditorModal({
             <textarea
               aria-label="Task notes"
               className="field task-editor-notes resize-y"
+              ref={notesRef}
+              rows={2}
               disabled={readOnly}
               onChange={(event) => setDescription(event.target.value)}
               placeholder="Notes"
               value={description}
             />
           </label>
+          {mode === "create" && (
+            <div aria-label="Quick due dates" className="flex flex-wrap gap-2" role="group">
+              {[["Today", today], ["Tomorrow", tomorrow]].map(([label, value]) => (
+                <button
+                  aria-pressed={date === value}
+                  className={`btn ${date === value ? "btn-primary" : "btn-secondary"}`}
+                  key={label}
+                  onClick={() => setDate(value)}
+                  type="button"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="task-editor-grid grid grid-cols-2 gap-2">
             <label className="block">
               <input aria-label="Due date" className="field" disabled={readOnly} onChange={(event) => setDate(event.target.value)} type="date" value={date} />
@@ -292,9 +349,8 @@ export function TaskEditorModal({
               />
             </label>
           </div>
+          {error ? <p role="alert" className="mt-4 rounded-lg bg-[#fff2e8] p-3 text-sm font-bold text-[#9a3412]">{error}</p> : null}
         </div>
-
-        {error ? <p className="mt-4 rounded-lg bg-[#fff2e8] p-3 text-sm font-bold text-[#9a3412]">{error}</p> : null}
 
         <div className="dialog-actions flex flex-wrap justify-end gap-3">
           {!canWrite ? <p role="status" className="w-full text-sm text-[var(--muted)]">Task changes are paused until a fresh API response arrives. Your draft stays here.</p> : null}

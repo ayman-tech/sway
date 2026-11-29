@@ -1,7 +1,7 @@
 "use client";
 
 import { format } from "date-fns";
-import { Check, ChevronLeft, ChevronRight, Copy, RefreshCw } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Copy } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
@@ -13,6 +13,7 @@ import { beginSnapshotMutation, finishSnapshotMutation, quarantineSnapshots, typ
 import { useWorklogView } from "@/components/use-worklog-view";
 import { useNow } from "@/components/use-now";
 import { useWorklogSave } from "@/components/use-worklog-save";
+import { WorklogSyncWarning } from "@/components/worklog-sync-warning";
 import { WorklogProgress } from "@/components/worklog-progress";
 import {
   currentShiftDay, dayAsText, dayIso, dayLayout, loggedCount, parseDay, scheduleSlots,
@@ -106,6 +107,11 @@ export default function WorklogPage() {
   const error = workQuery.error;
   const waitingForNetwork = !online || workQuery.fetchStatus === "paused";
   const retrying = workQuery.isFetching;
+  const syncFailure = hasFailedSaves
+    ? "Some work log changes weren’t saved."
+    : error && !retrying
+      ? ready ? "Couldn’t refresh the work log." : error instanceof ApiError ? error.message : "Unable to load your work log."
+      : null;
   const retry = () => {
     if (!(canEditNotes && retryFailedSaves()) && error) void workQuery.refetch();
   };
@@ -156,11 +162,14 @@ export default function WorklogPage() {
         </div>
       </div>
 
-      {ready && (waitingForNetwork || error || retrying || hasFailedSaves) ? <div role="status" className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]">
-        <span>{waitingForNetwork ? "Saved work log · Waiting for connection…" : retrying ? "Syncing work log…" : error ? "Saved work log · Couldn’t sync" : "Some changes weren’t saved"} · Last sync: {new Date(view!.fetchedAt).toLocaleString()}</span>
-        {!waitingForNetwork && (hasFailedSaves || (error && !retrying)) ? <button className="btn btn-secondary" onClick={retry}>Retry</button> : null}
-        {waitingForNetwork ? <span>Reconnect to edit.</span> : null}
-      </div> : null}
+      {syncFailure ? (
+        <WorklogSyncWarning message={syncFailure} onRetry={retry} disabled={!online} />
+      ) : null}
+      {ready && (waitingForNetwork || retrying) ? (
+        <p role="status" className="text-xs text-[var(--muted)]">
+          {waitingForNetwork ? "Saved work log · Waiting for connection…" : "Syncing work log…"} · Last sync: {new Date(view!.fetchedAt).toLocaleString()}
+        </p>
+      ) : null}
 
       {!ready && !error ? (
         <div aria-busy="true" aria-live="polite" className="space-y-3" role="status">
@@ -174,16 +183,6 @@ export default function WorklogPage() {
               key={item}
             />
           ))}
-        </div>
-      ) : null}
-
-      {error && !ready ? (
-        <div aria-live="polite" className="rounded-xl border border-[#f2c6a8] bg-[#fff2e8] p-4 text-[#9a3412]" role="alert">
-          <p className="font-bold">{error instanceof ApiError ? error.message : "Unable to load your work log."}</p>
-          <button className="btn btn-secondary mt-3 min-h-11" disabled={retrying} onClick={retry} type="button">
-            <RefreshCw className={retrying ? "animate-spin motion-reduce:animate-none" : ""} size={17} />
-            {retrying ? "Retrying..." : "Retry"}
-          </button>
         </div>
       ) : null}
 

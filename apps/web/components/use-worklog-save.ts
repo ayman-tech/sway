@@ -5,6 +5,7 @@ import { useMutation, useMutationState, useQueryClient } from "@tanstack/react-q
 import { api } from "@/lib/api";
 import type { WorkLogEntry } from "@/lib/types";
 import { beginSnapshotMutation, finishSnapshotMutation, quarantineSnapshots, type WorklogSnapshot } from "@/lib/task-snapshots";
+import { shouldRetryTaskRead, taskRetryDelay } from "@/lib/task-recovery";
 import { windowDays } from "@/lib/worklog";
 import type { SlotStatus } from "./worklog-slot";
 
@@ -37,7 +38,16 @@ export function useWorklogSave(userId: string, today: string, timezone: string, 
     mutationKey,
     networkMode: "always",
     scope: { id: `worklog-save:${userId}` },
-    mutationFn: async ({ day, hour, note, today }: SaveVars) => {
+    retry: shouldRetryTaskRead,
+    retryDelay: taskRetryDelay,
+    mutationFn: async (variables: SaveVars) => {
+      const { day, hour, note, today } = variables;
+      const latest = qc.getMutationCache().findAll(saveFilter).findLast(({ state }) => {
+        const edit = state.variables as SaveVars | undefined;
+        return edit?.day === day && edit.hour === hour;
+      });
+      // A newer edit can be queued while this one waits to retry.
+      if (latest?.state.variables !== variables) throw new Error("Work log edit superseded.");
       if (!canEdit || !navigator.onLine) throw new Error("Refresh the work log before saving.");
       const ticket = await beginSnapshotMutation(userId).catch(() => { quarantineSnapshots(); return null; });
       try { return await api<WorkLogEntry>(`/worklog/${day}/${hour}`, { method: "PUT", body: JSON.stringify({ note, today }) }, { expectedUserId: userId }); }

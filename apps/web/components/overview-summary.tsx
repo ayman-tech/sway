@@ -6,6 +6,7 @@ import { useTaskData } from "@/components/task-data-provider";
 import { useAfterFirstTaskLoad } from "@/components/use-task-load-order";
 import { useWorklogView } from "@/components/use-worklog-view";
 import { api } from "@/lib/api";
+import { WorklogSyncWarning } from "./worklog-sync-warning";
 import { WorklogSlot } from "./worklog-slot";
 import { useNow } from "./use-now";
 import { useWorklogSave } from "./use-worklog-save";
@@ -87,12 +88,17 @@ export function OverviewSummary({ today, timezone, pendingToday }: {
           )}
         </Link>
         {view && !workQuery.data && <small>Saved work log</small>}
-        {hasFailedSaves && <p role="status" className="mt-2 text-sm text-[var(--muted)]">Some work log changes weren’t saved.</p>}
-        {(completed.isError || workQuery.isError || hasFailedSaves) && <button className="btn btn-secondary mt-2" disabled={!online} onClick={() => {
-          if (completed.isError) void completed.refetch();
-          if (!retryFailedSaves() && workQuery.isError) void workQuery.refetch();
-        }}>Retry</button>}
       </div>
+      {hasFailedSaves || (workQuery.isError && !workQuery.isFetching) || (completed.isError && !completed.isFetching) ? (
+        <WorklogSyncWarning
+          message={hasFailedSaves ? "Some work log changes weren’t saved." : "Couldn’t refresh progress."}
+          disabled={!online}
+          onRetry={() => {
+            if (completed.isError) void completed.refetch();
+            if (!retryFailedSaves() && workQuery.isError) void workQuery.refetch();
+          }}
+        />
+      ) : null}
       {shift && (
         <div className="max-w-3xl">
           <WorklogSlot

@@ -1,6 +1,6 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 
-// Only task reads opt in. The shared API client and mutations do not retry.
+// Callers opt into bounded retries for transient failures.
 export function shouldRetryTaskRead(count: number, error: unknown): boolean {
   if (count >= 2 || !(error instanceof Error) || error.name !== "ApiError") return false;
   const failure = error as Error & { kind?: string; status?: number };

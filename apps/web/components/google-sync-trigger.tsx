@@ -1,8 +1,8 @@
 "use client";
 
+import { DashboardWarning } from "@/components/dashboard-warning";
+
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { TriangleAlert } from "lucide-react";
 import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 import type { GoogleStatus, GoogleSyncResult } from "@/lib/types";
@@ -41,6 +41,7 @@ export function GoogleSyncTrigger({ shellReady }: { shellReady: boolean }) {
   });
   const foregroundFetching = useIsFetching({ predicate: isForegroundQuery });
   const [syncPending, setSyncPending] = useState(true);
+  const forceSync = useRef(false);
   const inFlight = useRef(false);
   const lastAttemptAt = useRef(0);
   const mounted = useRef(true);
@@ -77,7 +78,7 @@ export function GoogleSyncTrigger({ shellReady }: { shellReady: boolean }) {
       .some((query) => query.isActive() && isForegroundQuery(query) && query.state.status === "success");
     if (!hasSuccessfulForegroundQuery) return;
 
-    if (Date.now() - lastAttemptAt.current < CLIENT_SYNC_COOLDOWN_MS) {
+    if (!forceSync.current && Date.now() - lastAttemptAt.current < CLIENT_SYNC_COOLDOWN_MS) {
       setSyncPending(false);
       return;
     }
@@ -97,13 +98,15 @@ export function GoogleSyncTrigger({ shellReady }: { shellReady: boolean }) {
         return;
       }
 
+      const force = forceSync.current;
+      forceSync.current = false;
       setSyncPending(false);
       lastAttemptAt.current = Date.now();
       inFlight.current = true;
       void api<GoogleSyncResult>(
-        "/integrations/google/sync",
+        force ? "/integrations/google/sync?force=true" : "/integrations/google/sync",
         { method: "POST" },
-        { timeoutMs: GOOGLE_SYNC_TIMEOUT_MS },
+        { timeoutMs: GOOGLE_SYNC_TIMEOUT_MS, expectedUserId: session.user.id },
       )
         .then((result) => {
           if (mounted.current) setSyncFailure(null);
@@ -130,15 +133,20 @@ export function GoogleSyncTrigger({ shellReady }: { shellReady: boolean }) {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [foregroundFetching, queryClient, shellReady, syncPending]);
+  }, [foregroundFetching, queryClient, session.user.id, shellReady, syncPending]);
 
   const google = status.data;
   const reconnect = google?.needs_reconnect || syncFailure === "reconnect";
   const failed = google?.last_sync_error || syncFailure === "temporary" || (status.isError && google?.connected);
   if (!reconnect && !(google?.connected && failed)) return null;
-  return <div role="status" aria-live="polite" className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-[var(--line)] bg-[var(--warning-bg)] px-3 py-2 text-sm text-[var(--warning-text)]">
-    <TriangleAlert size={17} aria-hidden="true" className="shrink-0" />
-    <span className="min-w-0 flex-1">{reconnect ? "Reconnect Google Calendar to keep events up to date." : "Google Calendar couldn’t sync. Events may be out of date."}</span>
-    <Link className="inline-flex min-h-11 items-center rounded px-2 font-semibold underline focus-visible:outline focus-visible:outline-2" href="/dashboard/settings#google-calendar">{reconnect ? "Reconnect" : "Review connection"}</Link>
-  </div>;
+  return <DashboardWarning
+    message={reconnect ? "Reconnect Google Calendar to keep events up to date." : "Google Calendar couldn’t sync. Events may be out of date."}
+    href={reconnect ? "/dashboard/settings#google-calendar" : undefined}
+    action={reconnect ? "Reconnect" : "Retry"}
+    disabled={syncPending || inFlight.current}
+    onRetry={() => {
+      forceSync.current = true;
+      setSyncPending(true);
+    }}
+  />;
 }

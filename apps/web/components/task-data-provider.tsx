@@ -313,8 +313,15 @@ export function TaskDataProvider({ children }: { children: React.ReactNode }) {
 
   const rejectedSession = tasks.error instanceof ApiError && (tasks.error.status === 401 || tasks.error.status === 403);
   if (authPending || !session || authError || rejectedSession) return <div className="mx-auto max-w-lg p-6" role="status">
-    <p>{authPending ? "Restoring your session…" : authError || "Sign in to continue."}</p>
-    {!authPending ? <div className="mt-4 flex gap-3"><button className="btn btn-secondary" onClick={() => void restoreSession()}>Retry</button><Link className="btn btn-primary" href="/auth">Sign in</Link></div> : null}
+    {authPending ? <p>Restoring your session…</p> : (
+      <div className="rounded-xl border border-[#f2c6a8] bg-[#fff2e8] p-3 text-sm text-[#9a3412]">
+        <p className="font-semibold">{authError || "Sign in to continue."}</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button className="btn btn-secondary" type="button" onClick={() => void restoreSession()}>Retry</button>
+          <Link className="btn btn-primary" href="/auth">Sign in</Link>
+        </div>
+      </div>
+    )}
   </div>;
 
   return <Context.Provider value={{ session, groups: tasks.data ?? snapshot?.groups, saved: tasks.data === undefined && Boolean(snapshot),

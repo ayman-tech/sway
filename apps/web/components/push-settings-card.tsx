@@ -1,5 +1,7 @@
 "use client";
 
+import { DashboardWarning } from "@/components/dashboard-warning";
+
 import { Bell } from "lucide-react";
 import { usePwa } from "@/components/pwa-provider";
 import { usePush } from "@/components/push-provider";
@@ -24,7 +26,7 @@ export function PushSettingsCard() {
       <p>Foreground-only reminders require Sway to stay open. {push.foreground ? "They can appear when browser permission is granted." : "They are disabled on this device."}</p>
       <button className="btn btn-secondary mt-2" disabled={!push.ready || push.busy || needsInstall} onClick={() => void push.enableForeground()}>Enable foreground-only reminders</button>
     </div> : null}
-    {push.error ? <div className="mt-3 text-sm" role="alert"><p>{push.error}</p><button className="btn btn-secondary mt-2" disabled={push.busy} onClick={() => void push.refresh()}>Check again</button></div> : null}
+    {push.error ? <DashboardWarning message={push.error} disabled={push.busy} onRetry={() => void push.refresh()} action="Check again" /> : null}
     <p className="mt-3 text-sm text-[var(--muted)]" role="status">{push.busy ? "Updating notification settings…" : push.message}</p>
   </section>;
 }

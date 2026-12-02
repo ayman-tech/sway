@@ -1,5 +1,7 @@
 "use client";
 
+import { DashboardWarning, DASHBOARD_WARNINGS_ID } from "@/components/dashboard-warning";
+
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -188,8 +190,11 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       </header>
 
       <main className="dashboard-main min-w-0 px-4 pt-4 lg:px-8 lg:py-6">
-        {!taskData.canWrite && !pathname.endsWith("/overview") && !pathname.endsWith("/tasks") && !pathname.endsWith("/worklog") ? <div role="status" className="panel mb-4 p-3 text-sm">Task changes are available after refreshing from Sway. <button className="btn btn-secondary mt-2" disabled={taskData.fetching} onClick={taskData.retry}>{taskData.fetching ? "Updating…" : "Retry"}</button></div> : null}
-        {signOutError ? <p role="alert" className="panel mb-4 p-4">{signOutError}</p> : null}
+        <div id={DASHBOARD_WARNINGS_ID} className="space-y-2 not-empty:mb-4" />
+        {taskData.error && !taskData.fetching ? (
+          <DashboardWarning message={`Couldn’t sync tasks. ${taskData.error.message}`} onRetry={taskData.retry} disabled={taskData.waitingForNetwork} />
+        ) : null}
+        {signOutError ? <DashboardWarning message={signOutError} onRetry={() => void signOut()} /> : null}
         <ReminderPoller />
         <GoogleSyncTrigger shellReady={shellSettingsSettled} />
         {children}

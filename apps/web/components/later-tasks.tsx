@@ -1,5 +1,7 @@
 "use client";
 
+import { DashboardWarning } from "@/components/dashboard-warning";
+
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { addTaskDays, taskOccurrenceKey } from "@/lib/task-view";
@@ -40,7 +42,7 @@ export function LaterTasks({ today, timezone, primaryTasks, onOpen, onComplete, 
       return <div key={`${start}:${end}`}>
         {tasks.map((task) => <TaskCard key={taskOccurrenceKey(task)} task={task} onOpen={onOpen} onComplete={onComplete} onDelete={async (value) => { await onDelete(value); }} disabled={!canWrite || batch.isError} completeDisabled={!canQueue || batch.isError} />)}
         {batch.isFetching || batch.fetchStatus === "paused" ? <p role="status" className="py-2 text-sm text-[var(--muted)]">{waitingForNetwork ? "Waiting for connection…" : batch.failureCount > 0 ? "Reconnecting…" : "Loading later tasks…"}</p> : null}
-        {batch.isError && !batch.isFetching ? <div role="alert" className="panel p-3 text-sm"><p>Couldn’t refresh tasks for {start} – {end}.</p><button className="btn btn-secondary mt-2" disabled={!canWrite || waitingForNetwork} onClick={() => void batch.refetch()}>Retry later tasks</button></div> : null}
+        {batch.isError && !batch.isFetching ? <DashboardWarning message={`Couldn’t refresh tasks for ${start} – ${end}.`} disabled={!canWrite || waitingForNetwork} onRetry={() => void batch.refetch()} /> : null}
         {batch.isSuccess && !batch.isFetching && !tasks.length ? <p className="py-2 text-sm text-[var(--muted)]">No tasks found for {start} – {end}.</p> : null}
       </div>;
     })}

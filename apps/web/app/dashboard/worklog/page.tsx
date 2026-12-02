@@ -13,7 +13,7 @@ import { beginSnapshotMutation, finishSnapshotMutation, quarantineSnapshots, typ
 import { useWorklogView } from "@/components/use-worklog-view";
 import { useNow } from "@/components/use-now";
 import { useWorklogSave } from "@/components/use-worklog-save";
-import { WorklogSyncWarning } from "@/components/worklog-sync-warning";
+import { DashboardWarning } from "@/components/dashboard-warning";
 import { WorklogProgress } from "@/components/worklog-progress";
 import {
   currentShiftDay, dayAsText, dayIso, dayLayout, loggedCount, parseDay, scheduleSlots,
@@ -163,7 +163,7 @@ export default function WorklogPage() {
       </div>
 
       {syncFailure ? (
-        <WorklogSyncWarning message={syncFailure} onRetry={retry} disabled={!online} />
+        <DashboardWarning message={syncFailure} onRetry={retry} disabled={!online} />
       ) : null}
       {ready && (waitingForNetwork || retrying) ? (
         <p role="status" className="text-xs text-[var(--muted)]">
@@ -199,7 +199,7 @@ export default function WorklogPage() {
             </button>
             </div>
           </div>
-          {copyError ? <p className="text-sm text-[var(--danger)]" role="alert">{copyError}</p> : null}
+          {copyError ? <DashboardWarning message={copyError} onRetry={() => void copyDay()} /> : null}
           <div className="space-y-2.5 lg:space-y-3">{layout.scheduled.map(renderSlot)}</div>
           {layout.extra.length ? (
             <section>

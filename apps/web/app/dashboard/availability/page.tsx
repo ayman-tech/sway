@@ -1,5 +1,7 @@
 "use client";
 
+import { DashboardWarning } from "@/components/dashboard-warning";
+
 import {
   addMonths,
   endOfMonth,
@@ -190,7 +192,6 @@ export default function AvailabilityPage() {
         setMessage("Share link created. Use the Copy button below.");
       }
     },
-    onError: (error) => setMessage(error instanceof Error ? error.message : "Unable to create share link."),
   });
 
   useEffect(() => {
@@ -201,7 +202,7 @@ export default function AvailabilityPage() {
   }, []);
 
   const range = useMemo(() => (setup ? setupRange(setup.selectedDates) : null), [setup]);
-  const { data: tasks = [], isLoading } = useQuery({
+  const read = useQuery({
     enabled: Boolean(range),
     queryKey: ["availability-calendar", range?.start.toISOString(), range?.end.toISOString()],
     queryFn: () =>
@@ -211,6 +212,7 @@ export default function AvailabilityPage() {
         `&start_date=${toDateIso(range!.start)}&end_date=${toDateIso(range!.end)}`,
       ),
   });
+  const { data: tasks = [], isLoading } = read;
   const busy = useMemo(() => (setup ? computeBusy(tasks, setup) : {}), [tasks, setup]);
 
   useEffect(() => {
@@ -380,6 +382,8 @@ export default function AvailabilityPage() {
 
   return (
     <section>
+      {read.isError && !read.isFetching ? <DashboardWarning message="Couldn’t load calendar availability." onRetry={() => void read.refetch()} /> : null}
+      {createShare.isError ? <DashboardWarning message={`Couldn’t create the share link. ${createShare.error.message}`} /> : null}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 lg:mb-5">
         <div>
           <h1 className="hidden text-3xl font-black lg:block">Availability</h1>

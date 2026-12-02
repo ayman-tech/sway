@@ -6,7 +6,7 @@ import { useTaskData } from "@/components/task-data-provider";
 import { useAfterFirstTaskLoad } from "@/components/use-task-load-order";
 import { useWorklogView } from "@/components/use-worklog-view";
 import { api } from "@/lib/api";
-import { WorklogSyncWarning } from "./worklog-sync-warning";
+import { DashboardWarning } from "./dashboard-warning";
 import { WorklogSlot } from "./worklog-slot";
 import { useNow } from "./use-now";
 import { useWorklogSave } from "./use-worklog-save";
@@ -90,7 +90,7 @@ export function OverviewSummary({ today, timezone, pendingToday }: {
         {view && !workQuery.data && <small>Saved work log</small>}
       </div>
       {hasFailedSaves || (workQuery.isError && !workQuery.isFetching) || (completed.isError && !completed.isFetching) ? (
-        <WorklogSyncWarning
+        <DashboardWarning
           message={hasFailedSaves ? "Some work log changes weren’t saved." : "Couldn’t refresh progress."}
           disabled={!online}
           onRetry={() => {

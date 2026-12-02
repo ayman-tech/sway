@@ -1,5 +1,7 @@
 "use client";
 
+import { DashboardWarning } from "@/components/dashboard-warning";
+
 import { addDays, addMonths, endOfMonth, endOfWeek, format, isSameDay, startOfMonth, startOfWeek, subMonths } from "date-fns";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -35,7 +37,7 @@ export default function CalendarPage() {
     const end = endOfWeek(endOfMonth(month), { weekStartsOn: 1 });
     return { start, end };
   }, [month]);
-  const { data } = useQuery({
+  const read = useQuery({
     queryKey: ["calendar", range.start.toISOString(), range.end.toISOString()],
     queryFn: () => api<Task[]>(
       `/tasks/calendar?start=${encodeURIComponent(range.start.toISOString())}` +
@@ -44,6 +46,7 @@ export default function CalendarPage() {
       `&end_date=${format(addDays(range.end, 1), "yyyy-MM-dd")}`,
     ),
   });
+  const { data } = read;
   const days = useMemo(() => {
     const result: Date[] = [];
     const cursor = new Date(range.start);
@@ -67,6 +70,7 @@ export default function CalendarPage() {
 
   return (
     <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+      {read.isError && !read.isFetching ? <DashboardWarning message="Couldn’t load the calendar." onRetry={() => void read.refetch()} /> : null}
       <div className="min-w-0">
         <div className="mb-4 flex items-center justify-between lg:mb-5">
           <div>

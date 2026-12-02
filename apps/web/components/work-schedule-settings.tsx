@@ -1,5 +1,7 @@
 "use client";
 
+import { DashboardWarning } from "@/components/dashboard-warning";
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Clock, Save } from "lucide-react";
@@ -69,7 +71,7 @@ export function WorkScheduleSettings() {
         {hourLabel(start)} to {hourLabel(end)} · {hours} {hours === 1 ? "hour" : "hours"}
         {crossesMidnight(start, end) ? " · ends the next day" : ""}
       </p>
-      {save.isError ? <p role="alert" className="mt-2 text-sm text-[var(--danger)]">Unable to save: {save.error.message}</p> : null}
+      {save.isError ? <DashboardWarning message={`Unable to save your work schedule. ${save.error.message}`} onRetry={() => save.mutate()} /> : null}
       {save.isSuccess ? <p role="status" className="mt-2 text-sm text-[var(--muted)]">Work schedule saved.</p> : null}
       <button
         className="btn btn-primary mobile-full mt-4"

@@ -1,9 +1,11 @@
 "use client";
 
+import { DashboardWarning } from "@/components/dashboard-warning";
+
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
-import { ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
 import type { Task } from "@/lib/types";
 import { useTaskData } from "@/components/task-data-provider";
 import { TaskCard } from "@/components/task-card";
@@ -24,6 +26,8 @@ export function TaskList({ overview = false }: { overview?: boolean }) {
   const [bulkBusy, setBulkBusy] = useState(false);
   const taskData = useTaskData();
   const { groups: data, fetching: isFetching, waitingForNetwork, error, failureCount, retry: refetch, canWrite, saved, fetchedAt } = taskData;
+  const [confirmedChanges, setConfirmedChanges] = useState<Set<string>>(() => new Set());
+  const [checkedChange, setCheckedChange] = useState<{ key: string; status: "checking" | "active" } | null>(null);
   const { canQueue, syncing } = taskData;
   // Tasks completed by tap: collapsed right away, gone for good once the refresh lands.
   const [leaving, setLeaving] = useState<Set<string>>(() => new Set());
@@ -65,6 +69,7 @@ export function TaskList({ overview = false }: { overview?: boolean }) {
   // The provider refreshes the task list and related views once after the last queued change.
   const complete = useMutation({
     mutationFn: (task: Task) => taskData.mutate<Task>(`/tasks/${task.id}/complete`, { method: "POST" }),
+    onMutate: () => setCheckedChange(null),
   });
   const completeTask = (task: Task) => {
     if (!canQueue || bulkBusy || leaving.has(task.id)) return Promise.resolve();
@@ -87,11 +92,34 @@ export function TaskList({ overview = false }: { overview?: boolean }) {
   }, [data, syncing]);
   const remove = useMutation({
     mutationFn: (task: Task) => taskData.mutate<void>(`/tasks/${task.id}`, { method: "DELETE" }),
+    onMutate: () => setCheckedChange(null),
     onSuccess: refresh,
   });
   const hasData = data !== undefined;
   const reconnecting = isFetching && failureCount > 0;
-  const errorMessage = error instanceof ApiError ? error.message : "Unable to load tasks.";
+  const keyFor = (change: typeof complete | typeof remove) =>
+    `${change === remove ? "remove" : "complete"}:${change.variables?.id}:${change.submittedAt}`;
+  const failedChange = [complete, remove]
+    .filter(change => change.isError && change.variables && !confirmedChanges.has(keyFor(change)))
+    .sort((a, b) => b.submittedAt - a.submittedAt)[0];
+  const changeKey = failedChange ? keyFor(failedChange) : null;
+  const taskCheck = checkedChange && checkedChange.key === changeKey ? checkedChange.status : null;
+  const checkTaskChange = async () => {
+    const task = failedChange?.variables;
+    if (!task || !changeKey) return;
+    setCheckedChange({ key: changeKey, status: "checking" });
+    try {
+      const active = await api<Task[]>("/tasks", {}, { expectedUserId: taskData.session.user.id });
+      const matching = active.some(item => item.id === task.id && (
+        failedChange === remove || (item.due_at === task.due_at && item.due_date === task.due_date)
+      ));
+      refetch();
+      if (!matching) setConfirmedChanges(previous => new Set(previous).add(changeKey));
+      setCheckedChange(current => current?.key === changeKey ? matching ? { key: changeKey, status: "active" } : null : current);
+    } catch {
+      setCheckedChange(current => current?.key === changeKey ? null : current);
+    }
+  };
 
   return (
     <section className="space-y-5 lg:space-y-6">
@@ -117,23 +145,21 @@ export function TaskList({ overview = false }: { overview?: boolean }) {
         <span>{waitingForNetwork ? "Saved tasks · Waiting for connection…" : reconnecting ? "Reconnecting…" : isFetching ? "Sync in progress" : error ? "Saved tasks · Couldn’t sync" : "Saved tasks · Waiting to sync"}</span>
         {fetchedAt !== null ? <span>· Last sync: <time dateTime={new Date(fetchedAt).toISOString()}>{formatLastSync(fetchedAt, dateContext.timezone)}</time></span> : null}
         {!canWrite ? <span className="sr-only">Tasks are read-only until refresh succeeds.</span> : null}
-        {error && !isFetching && !waitingForNetwork ? <button className="btn btn-secondary min-h-11 gap-2" onClick={refetch} type="button"><RefreshCw size={16} aria-hidden="true" />Retry</button> : null}
       </div> : null}
       {syncing ? <div role="status" aria-live="polite" className="sync-pill"><RefreshCw size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />Syncing…</div> : null}
-      {complete.error || remove.error ? <p role="alert" className="panel p-3 text-sm">{complete.error?.message || remove.error?.message} No change has been confirmed. Refresh to check the latest task state.</p> : null}
-      {error && !hasData && !isFetching && !waitingForNetwork ? (
-        <div aria-live="polite" className="rounded-xl border border-[#f2c6a8] bg-[#fff2e8] p-4 text-[#9a3412]" role="alert">
-          <p className="font-bold">{errorMessage}</p>
-          <button
-            className="btn btn-secondary mt-3 min-h-11"
-            disabled={isFetching}
-            onClick={() => void refetch()}
-            type="button"
-          >
-            <RefreshCw className={isFetching ? "animate-spin motion-reduce:animate-none" : ""} size={17} />
-            {isFetching ? "Retrying..." : "Retry"}
-          </button>
-        </div>
+      {failedChange ? (
+        <DashboardWarning
+          message={taskCheck === "active"
+            ? failedChange === remove ? "The task is still on your list. You can try deleting it again." : "The task is still active. You can try completing it again."
+            : `${failedChange.error?.message} The task change could not be confirmed.`}
+          action={taskCheck === "checking" ? "Checking…" : taskCheck === "active" ? failedChange === remove ? "Delete task" : "Complete task" : "Retry"}
+          disabled={waitingForNetwork || syncing || taskCheck === "checking" || (taskCheck === "active" && !canWrite)}
+          onRetry={() => {
+            if (taskCheck !== "active" || !failedChange.variables) void checkTaskChange();
+            else if (failedChange === remove) remove.mutate(failedChange.variables);
+            else void completeTask(failedChange.variables);
+          }}
+        />
       ) : null}
       {hasData && !error && !(visibleGroups ?? []).some((group) => group.tasks.length) ? (
         <div className="panel px-5 py-8 text-center">

@@ -1,5 +1,7 @@
 "use client";
 
+import { DashboardWarning } from "@/components/dashboard-warning";
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { CalendarDays, Check, Copy, KeyRound, RefreshCw, Save, UserRound } from "lucide-react";
@@ -25,10 +27,11 @@ export default function SettingsPage() {
   const [apiKeyCopied, setApiKeyCopied] = useState(false);
   const [apiKeyMessage, setApiKeyMessage] = useState("");
   const [apiKeyActionError, setApiKeyActionError] = useState("");
-  const { data: settings } = useQuery({
+  const settingsRead = useQuery({
     queryKey: ["settings"],
     queryFn: () => api<UserSettings>("/settings"),
   });
+  const { data: settings } = settingsRead;
   const { data: google } = useQuery({
     queryKey: ["google-status"],
     queryFn: () => api<GoogleStatus>("/integrations/google/status"),
@@ -141,6 +144,8 @@ export default function SettingsPage() {
 
   return (
     <section className="max-w-3xl space-y-4 lg:space-y-6">
+      {settingsRead.isError && !settingsRead.isFetching ? <DashboardWarning message="Couldn’t load settings." onRetry={() => void settingsRead.refetch()} /> : null}
+      {patchSettings.isError ? <DashboardWarning message="Couldn’t save your settings." onRetry={() => patchSettings.mutate(patchSettings.variables!)} /> : null}
       <div className="hidden lg:block">
         <h1 className="text-3xl font-black">Settings</h1>
         <p className="mt-1 text-[#667085]">Configure the web app experience.</p>
@@ -213,12 +218,7 @@ export default function SettingsPage() {
         {google?.last_synced_at ? (
           <p className="mt-1 text-sm text-[var(--muted)]">Last synced {new Date(google.last_synced_at).toLocaleString()}.</p>
         ) : null}
-        {googleActionError || google?.last_sync_error ? (
-          <div role="alert" className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-[var(--foreground)]">
-            <p>{googleActionError || google?.last_sync_error}</p>
-            {google?.needs_reconnect ? <p className="mt-2">Your existing tasks are safe. Reconnect below and approve access in Google; you do not need to replace your client credentials.</p> : null}
-          </div>
-        ) : null}
+        {googleActionError ? <DashboardWarning message={googleActionError} /> : null}
         {googleMessage ? <p role="status" className="mt-2 text-sm text-[var(--muted)]">{googleMessage}</p> : null}
         <div className="mobile-action-row mt-4 flex flex-wrap gap-3">
           {google?.connected ? (
@@ -272,14 +272,8 @@ export default function SettingsPage() {
             {apiKeyLoading ? "Loading API key…" : apiKeyLoadError ? "API key could not be loaded." : "No key generated yet."}
           </p>
         )}
-        {apiKeyActionError || apiKeyLoadError ? (
-          <div role="alert" className="mt-3 text-sm text-[var(--muted)]">
-            <p>{apiKeyActionError || `Unable to load key: ${apiKeyLoadError?.message}`}</p>
-            {apiKeyLoadError ? (
-              <button className="btn btn-secondary mt-2" onClick={() => void refetchApiKey()}>Retry loading key</button>
-            ) : null}
-          </div>
-        ) : null}
+        {apiKeyActionError ? <DashboardWarning message={apiKeyActionError} /> : null}
+        {apiKeyLoadError ? <DashboardWarning message={`Unable to load key: ${apiKeyLoadError.message}`} onRetry={() => void refetchApiKey()} /> : null}
         <p role="status" className="mt-2 text-sm text-[var(--muted)]">
           {generateKey.isPending ? "Generating key…" : revokeKey.isPending ? "Revoking key…" : apiKeyMessage}
         </p>

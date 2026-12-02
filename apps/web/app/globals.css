@@ -1,5 +1,29 @@
 @import "tailwindcss";
 
+.session-loader-mark {
+  display: grid;
+  width: 88px;
+  height: 88px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 26px;
+  background: var(--panel);
+  box-shadow: 0 0 26px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .session-loader-mark {
+    animation: session-loader-pulse 1.8s ease-in-out infinite;
+  }
+}
+
+@keyframes session-loader-pulse {
+  50% {
+    box-shadow: 0 0 44px color-mix(in srgb, var(--accent) 38%, transparent);
+    transform: scale(1.06);
+  }
+}
+
 .worklog-layout { display:grid; gap:20px; align-items:start; }
 .worklog-summary { display:grid; gap:12px; min-width:0; }
 .worklog-progress-card { padding:16px; border:1px solid var(--line); border-radius:14px; background:var(--panel); }

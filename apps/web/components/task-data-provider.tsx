@@ -10,6 +10,7 @@ import { api, ApiError, boundedSession } from "@/lib/api";
 import { resumeTaskRead, shouldRetryTaskRead, taskRetryDelay } from "@/lib/task-recovery";
 import type { TaskGroup } from "@/lib/types";
 import { measureTaskTiming } from "@/lib/request-deadline";
+import { SwayLogo } from "@/components/sway-logo";
 import { beginSnapshotMutation, claimSnapshotOwner, finishSnapshotMutation, IDLE_LIMIT, loadTaskSnapshot,
   quarantineSnapshots, readSnapshotTicket, readTaskFence, saveTaskSnapshot, setSnapshotPreference,
   type TaskSnapshot, type SnapshotTicket } from "@/lib/task-snapshots";
@@ -36,6 +37,27 @@ function notify(notice: Notice) {
     const channel = new BroadcastChannel(channelName); channel.postMessage(notice); channel.close();
   }
   try { localStorage.setItem("sway-task-view-event", JSON.stringify({ notice, nonce: Math.random() })); } catch { /* BroadcastChannel still works. */ }
+}
+
+function SessionLoader() {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setVisible(true), 300);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  return (
+    <div className="grid min-h-dvh place-items-center" role="status">
+      {visible ? (
+        <div className="flex flex-col items-center gap-5">
+          <div className="session-loader-mark">
+            <SwayLogo size={48} />
+          </div>
+          <p className="text-sm font-medium text-[var(--muted)]">Restoring your session…</p>
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 export function TaskDataProvider({ children }: { children: React.ReactNode }) {
@@ -312,8 +334,8 @@ export function TaskDataProvider({ children }: { children: React.ReactNode }) {
   };
 
   const rejectedSession = tasks.error instanceof ApiError && (tasks.error.status === 401 || tasks.error.status === 403);
-  if (authPending || !session || authError || rejectedSession) return <div className="mx-auto max-w-lg p-6" role="status">
-    {authPending ? <p>Restoring your session…</p> : (
+  if (authPending) return <SessionLoader />;
+  if (!session || authError || rejectedSession) return <div className="mx-auto max-w-lg p-6" role="status">
       <div className="rounded-xl border border-[#f2c6a8] bg-[#fff2e8] p-3 text-sm text-[#9a3412]">
         <p className="font-semibold">{authError || "Sign in to continue."}</p>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -321,7 +343,6 @@ export function TaskDataProvider({ children }: { children: React.ReactNode }) {
           <Link className="btn btn-primary" href="/auth">Sign in</Link>
         </div>
       </div>
-    )}
   </div>;
 
   return <Context.Provider value={{ session, groups: tasks.data ?? snapshot?.groups, saved: tasks.data === undefined && Boolean(snapshot),

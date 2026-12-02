@@ -33,24 +33,37 @@ import { loadWorklogSnapshot, saveWorklogSnapshot, validWorklogSnapshot } from "
 
 const worklogValue = () => ({ version: 1, userId: "a", timezone: "UTC", today: "2026-11-16", fetchedAt: Date.now(), start: 9, end: 24, entries: [{ entry_date: "2026-11-16", hour_slot: 9, note: "Worked" }] });
 test("worklog and task snapshots coexist across task refresh and owner revalidation", async () => {
-  const ticket = await seed();
-  assert.equal(await saveWorklogSnapshot(ticket, worklogValue()), true);
-  await saveTaskSnapshot(ticket, "UTC", [], Date.now());
+  const taskTicket = await seed();
+  const worklogTicket = await readSnapshotTicket("a", "worklog");
+  assert.equal(await saveWorklogSnapshot(worklogTicket, worklogValue()), true);
+  const mutation = await beginSnapshotMutation("a");
+  assert.ok(await readSnapshotTicket("a", "worklog"));
+  assert.ok(await loadWorklogSnapshot("a", "UTC"));
+  await finishSnapshotMutation(mutation);
+  const refreshed = await readSnapshotTicket("a");
+  assert.notEqual(refreshed.revision, taskTicket.revision);
+  await saveTaskSnapshot(refreshed, "UTC", [], Date.now());
   await claimSnapshotOwner("a");
   assert.equal((await loadWorklogSnapshot("a", "UTC")).entries[0].note, "Worked");
   assert.deepEqual((await loadTaskSnapshot("a", "UTC")).groups, []);
   assert.equal(await loadWorklogSnapshot("b", "UTC"), null);
   assert.equal(await loadWorklogSnapshot("a", "America/New_York"), null);
 });
-test("worklog mutation fence, logout and opt-out reject stale persisted notes", async () => {
-  const ticket = await seed();
+test("worklog writes preserve saved views but fence stale refreshes", async () => {
+  const taskTicket = await seed();
+  const ticket = await readSnapshotTicket("a", "worklog");
   await saveWorklogSnapshot(ticket, worklogValue());
-  const mutation = await beginSnapshotMutation("a");
-  assert.equal(await loadWorklogSnapshot("a", "UTC"), null);
+  const mutation = await beginSnapshotMutation("a", "worklog");
+  assert.ok(await loadWorklogSnapshot("a", "UTC"));
+  assert.ok(await loadTaskSnapshot("a", "UTC"));
+  assert.equal(await readSnapshotTicket("a", "worklog"), null);
+  assert.equal(await saveTaskSnapshot(taskTicket, "UTC", groups, Date.now()), true);
   assert.equal(await saveWorklogSnapshot(ticket, worklogValue()), false);
   await finishSnapshotMutation(mutation);
-  const fresh = await readSnapshotTicket("a");
-  await saveWorklogSnapshot(fresh, worklogValue());
+  assert.ok(await loadWorklogSnapshot("a", "UTC"));
+  assert.equal(await saveWorklogSnapshot(ticket, worklogValue()), false);
+  const fresh = await readSnapshotTicket("a", "worklog");
+  assert.equal(await saveWorklogSnapshot(fresh, worklogValue()), true);
   await setSnapshotPreference(false);
   assert.equal(await loadWorklogSnapshot("a", "UTC"), null);
   assert.equal(await saveWorklogSnapshot(fresh, worklogValue()), false);
@@ -280,14 +293,15 @@ test("switching accounts invalidates old requests, even after switching back", a
   assert.equal(await saveTaskSnapshot(ticket, "UTC", groups, Date.now()), false);
   assert.equal(await loadTaskSnapshot("a", "UTC"), null);
 });
-test("mutation clears snapshot before writing and fences both sides of completion", async () => {
+test("task mutation retains the last confirmed snapshot and fences refreshes", async () => {
   const before = await seed();
   const mutation = await beginSnapshotMutation("a");
-  assert.equal(await loadTaskSnapshot("a", "UTC"), null);
+  assert.deepEqual((await loadTaskSnapshot("a", "UTC")).groups, groups);
   assert.equal(await readSnapshotTicket("a"), null);
   assert.equal(await saveTaskSnapshot(before, "UTC", groups, Date.now()), false);
   await finishSnapshotMutation(mutation);
   assert.equal(await saveTaskSnapshot(mutation, "UTC", groups, Date.now()), false);
+  assert.deepEqual((await loadTaskSnapshot("a", "UTC")).groups, groups);
   const fresh = await readSnapshotTicket("a");
   assert.equal(await saveTaskSnapshot(fresh, "UTC", [], Date.now()), true);
 });

@@ -9,12 +9,13 @@ import { loadWorklogSnapshot, readSnapshotTicket, saveWorklogSnapshot, type Work
 import { shouldRetryTaskRead, taskRetryDelay } from "@/lib/task-recovery";
 import { windowDays } from "@/lib/worklog";
 
-export function useWorklogView(today: string, timezone: string, enabled = true) {
+export function useWorklogView(today: string, timezone: string, deferRefresh = false) {
   const qc = useQueryClient();
   const { session, cacheEnabled } = useTaskData();
   const userId = session.user.id;
   const days = windowDays(today);
   const [snapshot, setSnapshot] = useState<WorklogSnapshot | null>(null);
+  const [snapshotChecked, setSnapshotChecked] = useState(false);
   const [online, setOnline] = useState(true);
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
@@ -24,15 +25,22 @@ export function useWorklogView(today: string, timezone: string, enabled = true) 
   useEffect(() => {
     let active = true;
     setSnapshot(null);
-    if (cacheEnabled) void loadWorklogSnapshot(userId, timezone).then((value) => { if (active) setSnapshot(value); }).catch(() => {});
+    setSnapshotChecked(false);
+    if (cacheEnabled) {
+      void loadWorklogSnapshot(userId, timezone).then((value) => {
+        if (active) setSnapshot(value);
+      }).catch(() => {}).finally(() => {
+        if (active) setSnapshotChecked(true);
+      });
+    }
     return () => { active = false; };
   }, [userId, timezone, cacheEnabled]);
   const workQuery = useQuery({
-    enabled,
+    enabled: !deferRefresh || !cacheEnabled || (snapshotChecked && !snapshot),
     queryKey: ["worklog", userId, timezone, days[0], today],
     retry: shouldRetryTaskRead, retryDelay: taskRetryDelay,
     queryFn: async ({ signal }) => {
-      const ticket = await readSnapshotTicket(userId).catch(() => null);
+      const ticket = await readSnapshotTicket(userId, "worklog").catch(() => null);
       const [settings, entries] = await Promise.all([
         qc.fetchQuery({ queryKey: ["settings"], queryFn: () => api<UserSettings>("/settings", {}, { expectedUserId: userId }), staleTime: 30_000 }),
         api<WorkLogEntry[]>(`/worklog?today=${today}`, { signal }, { expectedUserId: userId }),

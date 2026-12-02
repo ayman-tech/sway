@@ -141,8 +141,10 @@ export function TaskDataProvider({ children }: { children: React.ReactNode }) {
       const epoch = generation.current;
       // Capture the persistent write fence before starting the request. Storage
       // access is bounded independently and failure never prevents online use.
-      const ticket = await readSnapshotTicket(userId).catch(() => null);
-      const fence = await readTaskFence().catch(() => null);
+      const [fence, ticket] = await Promise.all([
+        readTaskFence().catch(() => null),
+        readSnapshotTicket(userId).catch(() => null),
+      ]);
       signal.throwIfAborted();
       let groups: TaskGroup[];
       try {

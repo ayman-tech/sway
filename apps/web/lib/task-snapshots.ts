@@ -37,8 +37,10 @@ export function validWorklogSnapshot(value: unknown, userId: string, timezone: s
     return item.userId === userId && item.timezone === timezone && item.fetchedAt <= Date.now() && Date.now() - item.fetchedAt < SNAPSHOT_TTL ? item : null;
   } catch { return null; }
 }
-type Meta = { owner: string | null; revision: number; enabled: boolean; pendingUntil: number };
-export type SnapshotTicket = { userId: string; revision: number };
+type Fence = { revision: number; pendingUntil: number };
+type SnapshotKind = "tasks" | "worklog";
+type Meta = Fence & { owner: string | null; enabled: boolean; worklog?: Fence };
+export type SnapshotTicket = { userId: string; revision: number; kind: SnapshotKind };
 const initialMeta: Meta = { owner: null, revision: 0, enabled: true, pendingUntil: 0 };
 
 export function validSnapshot(value: unknown, userId: string, timezone: string, now = Date.now()): TaskSnapshot | null {
@@ -100,7 +102,7 @@ export function claimSnapshotOwner(userId: string | null) {
   return transaction<boolean>((meta, save, snapshots, done) => {
     if (meta.owner !== userId || userId === null || quarantined()) {
       snapshots.clear();
-      meta = { ...meta, owner: userId, revision: meta.revision + 1, pendingUntil: 0 };
+      meta = { ...resetSnapshotFences(meta), owner: userId };
       save(meta);
     }
     // Do not re-enable a quarantined cache until a deliberate Settings toggle.
@@ -115,10 +117,34 @@ export function claimSnapshotOwner(userId: string | null) {
   });
 }
 
-export function readSnapshotTicket(userId: string) {
+function snapshotFence(meta: Meta, kind: SnapshotKind): Fence {
+  return kind === "worklog" ? meta.worklog ?? initialMeta : meta;
+}
+
+function updateSnapshotFence(meta: Meta, kind: SnapshotKind, fence: Fence): Meta {
+  return kind === "worklog" ? { ...meta, worklog: fence } : { ...meta, ...fence };
+}
+
+function resetSnapshotFences(meta: Meta): Meta {
+  return {
+    ...meta,
+    revision: meta.revision + 1,
+    pendingUntil: 0,
+    worklog: { revision: snapshotFence(meta, "worklog").revision + 1, pendingUntil: 0 },
+  };
+}
+
+export function readSnapshotTicket(userId: string, kind: SnapshotKind = "tasks") {
   return transaction<SnapshotTicket | null>((meta, _save, _snapshots, done) => {
-    done(meta.owner === userId && meta.enabled && meta.pendingUntil <= Date.now() && !quarantined() ? { userId, revision: meta.revision } : null);
+    const { revision, pendingUntil } = snapshotFence(meta, kind);
+    done(meta.owner === userId && meta.enabled && pendingUntil <= Date.now() && !quarantined() ? { userId, revision, kind } : null);
   });
+}
+
+function canStoreSnapshot(meta: Meta, ticket: SnapshotTicket, kind: SnapshotKind) {
+  const { revision, pendingUntil } = snapshotFence(meta, kind);
+  return ticket.kind === kind && ticket.userId === meta.owner && ticket.revision === revision
+    && meta.enabled && pendingUntil <= Date.now() && !quarantined();
 }
 
 // Independent of the cache preference: this fence also protects live data
@@ -129,7 +155,7 @@ export function readTaskFence() {
 
 export function loadTaskSnapshot(userId: string, timezone: string) {
   return transaction<TaskSnapshot | null>((meta, _save, snapshots, done) => {
-    if (meta.owner !== userId || !meta.enabled || meta.pendingUntil > Date.now() || quarantined()) { done(null); return; }
+    if (meta.owner !== userId || !meta.enabled || quarantined()) { done(null); return; }
     const key = JSON.stringify([userId, timezone]);
     const request = snapshots.get(key);
     request.onsuccess = () => {
@@ -143,32 +169,32 @@ export function loadTaskSnapshot(userId: string, timezone: string) {
 export function saveTaskSnapshot(ticket: SnapshotTicket, timezone: string, groups: TaskGroup[], fetchedAt: number) {
   const value = validSnapshot({ version: 1, userId: ticket.userId, timezone, groups, fetchedAt }, ticket.userId, timezone);
   return transaction<boolean>((meta, _save, snapshots, done) => {
-    if (meta.owner !== ticket.userId || meta.revision !== ticket.revision || !meta.enabled || meta.pendingUntil > Date.now() || quarantined()) { done(false); return; }
+    if (!value || !canStoreSnapshot(meta, ticket, "tasks")) { done(false); return; }
     const key = JSON.stringify([ticket.userId, timezone]);
     // Retain only the latest timezone's view, bounding total stored task data.
     const keys = snapshots.getAllKeys();
     keys.onsuccess = () => {
       for (const previous of keys.result) if (previous !== "worklog") snapshots.delete(previous);
-      if (value) snapshots.put(value, key);
+      snapshots.put(value, key);
     };
-    done(Boolean(value));
+    done(true);
   });
 }
 
-export function beginSnapshotMutation(userId: string) {
-  return transaction<SnapshotTicket>((meta, save, snapshots, done) => {
+export function beginSnapshotMutation(userId: string, kind: SnapshotKind = "tasks") {
+  return transaction<SnapshotTicket>((meta, save, _snapshots, done) => {
     if (meta.owner !== userId) throw new Error("Account changed.");
-    snapshots.clear();
-    save({ ...meta, revision: meta.revision + 1, pendingUntil: Date.now() + 60_000 });
-    done({ userId, revision: meta.revision + 1 });
+    const revision = snapshotFence(meta, kind).revision + 1;
+    // Keep the last confirmed copy for display while fencing out stale responses.
+    save(updateSnapshotFence(meta, kind, { revision, pendingUntil: Date.now() + 60_000 }));
+    done({ userId, revision, kind });
   });
 }
 
 export function finishSnapshotMutation(ticket: SnapshotTicket) {
-  return transaction<void>((meta, save, snapshots, done) => {
-    if (meta.owner === ticket.userId && meta.revision === ticket.revision) {
-      snapshots.clear();
-      save({ ...meta, revision: meta.revision + 1, pendingUntil: 0 });
+  return transaction<void>((meta, save, _snapshots, done) => {
+    if (meta.owner === ticket.userId && snapshotFence(meta, ticket.kind).revision === ticket.revision) {
+      save(updateSnapshotFence(meta, ticket.kind, { revision: ticket.revision + 1, pendingUntil: 0 }));
     }
     done();
   });
@@ -184,7 +210,7 @@ export function setSnapshotPreference(enabled: boolean) {
 
 export function loadWorklogSnapshot(userId: string, timezone: string) {
   return transaction<WorklogSnapshot | null>((meta, _save, snapshots, done) => {
-    if (meta.owner !== userId || !meta.enabled || meta.pendingUntil > Date.now() || quarantined()) { done(null); return; }
+    if (meta.owner !== userId || !meta.enabled || quarantined()) { done(null); return; }
     const request = snapshots.get("worklog");
     request.onsuccess = () => {
       const value = validWorklogSnapshot(request.result, userId, timezone);
@@ -197,8 +223,8 @@ export function loadWorklogSnapshot(userId: string, timezone: string) {
 export function saveWorklogSnapshot(ticket: SnapshotTicket, value: WorklogSnapshot) {
   const valid = validWorklogSnapshot(value, ticket.userId, value.timezone);
   return transaction<boolean>((meta, _save, snapshots, done) => {
-    if (meta.owner !== ticket.userId || meta.revision !== ticket.revision || !meta.enabled || meta.pendingUntil > Date.now() || quarantined()) { done(false); return; }
-    if (valid) snapshots.put(valid, "worklog"); else snapshots.delete("worklog");
-    done(Boolean(valid));
+    if (!valid || !canStoreSnapshot(meta, ticket, "worklog")) { done(false); return; }
+    snapshots.put(valid, "worklog");
+    done(true);
   });
 }

@@ -18,7 +18,7 @@ export function OverviewSummary({ today, timezone, pendingToday }: {
 }) {
   const { session } = useTaskData();
   const ready = useAfterFirstTaskLoad();
-  const { view, workQuery, online, setSnapshot } = useWorklogView(today, timezone, ready);
+  const { view, workQuery, online, setSnapshot } = useWorklogView(today, timezone, !ready);
   const now = useNow();
   const hour = now.getHours();
   // Observe the settings read already shared by the shell and work log. This

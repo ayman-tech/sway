@@ -81,7 +81,7 @@ export default function WorklogPage() {
   }, [jumpHour, shiftDay, now]);
   const saveGoal = async (goal: number | null) => {
     if (!canEditGoal || !navigator.onLine) throw new Error("Refresh your work log before changing the goal.");
-    const ticket = await beginSnapshotMutation(userId).catch(() => { quarantineSnapshots(); return null; });
+    const ticket = await beginSnapshotMutation(userId, "worklog").catch(() => { quarantineSnapshots(); return null; });
     try {
       const settings = await api<UserSettings>("/settings", { method: "PATCH", body: JSON.stringify({ work_weekly_goal_hours: goal }) }, { expectedUserId: userId });
       qc.setQueryData(["settings"], settings);

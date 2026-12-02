@@ -19,7 +19,7 @@ export function TaskCacheSettings() {
       }} />
       <span>Keep saved Tasks and Work Log views on this device</span>
     </label>
-    <p className="mt-2 text-sm text-[var(--muted)]">Tasks, work notes, and your work schedule are stored in this browser for up to seven days to make reopening faster. Saved views stay read-only until refreshed. Disable this on shared devices. Signing out clears saved views; your actual data is never deleted.</p>
+    <p className="mt-2 text-sm text-[var(--muted)]">Tasks, work notes, and your work schedule are stored in this browser for up to seven days to make reopening faster. Saved tasks stay read-only until refreshed. You can edit saved work notes while online. Disable this on shared devices. Signing out clears saved views; your actual data is never deleted.</p>
     <p role="status" className="mt-2 text-sm text-[var(--muted)]">{busy ? "Updating…" : cacheWarning}</p>
     {error ? <p role="alert" className="mt-2 text-sm">{error}</p> : null}
   </section>;

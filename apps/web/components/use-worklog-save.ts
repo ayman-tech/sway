@@ -49,7 +49,7 @@ export function useWorklogSave(userId: string, today: string, timezone: string, 
       // A newer edit can be queued while this one waits to retry.
       if (latest?.state.variables !== variables) throw new Error("Work log edit superseded.");
       if (!canEdit || !navigator.onLine) throw new Error("Refresh the work log before saving.");
-      const ticket = await beginSnapshotMutation(userId).catch(() => { quarantineSnapshots(); return null; });
+      const ticket = await beginSnapshotMutation(userId, "worklog").catch(() => { quarantineSnapshots(); return null; });
       try { return await api<WorkLogEntry>(`/worklog/${day}/${hour}`, { method: "PUT", body: JSON.stringify({ note, today }) }, { expectedUserId: userId }); }
       finally { if (ticket) await finishSnapshotMutation(ticket).catch(quarantineSnapshots); }
     },

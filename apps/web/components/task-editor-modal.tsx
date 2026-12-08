@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Loader2, X } from "lucide-react";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { addTaskDays, localDay } from "@/lib/task-view";
@@ -30,7 +30,7 @@ const reminderOptions = [
 ] as const;
 
 const durationOptions = [
-  ["Duration", ""],
+  ["No duration", ""],
   ["30 min", "30"],
   ["1 hr", "60"],
   ["2 hr", "120"],
@@ -129,6 +129,7 @@ export function TaskEditorModal({
   const [repeatUntil, setRepeatUntil] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const scheduleId = useId();
   const overlayRef = useRef<HTMLDivElement>(null);
   const notesRef = useRef<HTMLTextAreaElement>(null);
   const fieldsRef = useRef<HTMLDivElement>(null);
@@ -303,25 +304,28 @@ export function TaskEditorModal({
               value={description}
             />
           </label>
-          <div className="task-editor-grid grid grid-cols-2 items-end gap-2">
-            <label className="block">
-              <input aria-label="Due date" className="field" disabled={readOnly} onChange={(event) => setDate(event.target.value)} type="date" value={date} />
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-sm font-medium text-[var(--muted)]">Due time</span>
-              <input className="field" disabled={readOnly || !date} onChange={(event) => setTime(event.target.value)} type="time" value={time} />
-            </label>
-            <label className="block">
-              <select aria-label="Task duration" className="field" disabled={readOnly || !date || !time} onChange={(event) => setDuration(event.target.value)} value={duration}>
+          <div className="task-editor-grid grid grid-cols-2 items-end gap-x-2 gap-y-3">
+            <div className="min-w-0">
+              <label className="mb-1 block text-sm font-medium text-[var(--muted)]" htmlFor={`${scheduleId}-due-date`}>Due date</label>
+              <input id={`${scheduleId}-due-date`} className="field" disabled={readOnly} onChange={(event) => setDate(event.target.value)} type="date" value={date} />
+            </div>
+            <div className="min-w-0">
+              <label className="mb-1 block text-sm font-medium text-[var(--muted)]" htmlFor={`${scheduleId}-due-time`}>Due time</label>
+              <input id={`${scheduleId}-due-time`} className="field" disabled={readOnly || !date} onChange={(event) => setTime(event.target.value)} type="time" value={time} />
+            </div>
+            <div className="min-w-0">
+              <label className="mb-1 block text-sm font-medium text-[var(--muted)]" htmlFor={`${scheduleId}-duration`}>Duration</label>
+              <select id={`${scheduleId}-duration`} className="field" disabled={readOnly || !date || !time} onChange={(event) => setDuration(event.target.value)} value={duration}>
                 {durationOptions.map(([label, value]) => (
                   <option key={label} value={value}>
                     {label}
                   </option>
                 ))}
               </select>
-            </label>
-            <label className="block">
-              <select aria-label="Reminder" className="field" disabled={(!date || !time) && !allowReminderOnly} onChange={(event) => setReminder(event.target.value)} value={(date && time) || allowReminderOnly ? reminder : ""}>
+            </div>
+            <div className="min-w-0">
+              <label className="mb-1 block text-sm font-medium text-[var(--muted)]" htmlFor={`${scheduleId}-reminder`}>Reminder</label>
+              <select id={`${scheduleId}-reminder`} className="field" disabled={(!date || !time) && !allowReminderOnly} onChange={(event) => setReminder(event.target.value)} value={(date && time) || allowReminderOnly ? reminder : ""}>
                 {reminder && !reminderOptions.some(([, value]) => value === reminder) ? (
                   <option value={reminder}>{reminder} min before</option>
                 ) : null}
@@ -331,26 +335,28 @@ export function TaskEditorModal({
                   </option>
                 ))}
               </select>
-            </label>
-            <label className="block">
-              <select aria-label="Repeat schedule" className="field" disabled={readOnly || !date} onChange={(event) => setRepeat(event.target.value)} value={repeat}>
+            </div>
+            <div className="min-w-0">
+              <label className="mb-1 block text-sm font-medium text-[var(--muted)]" htmlFor={`${scheduleId}-repeat`}>Repeat</label>
+              <select id={`${scheduleId}-repeat`} className="field" disabled={readOnly || !date} onChange={(event) => setRepeat(event.target.value)} value={repeat}>
                 {repeatOptions.map(([label, value]) => (
                   <option key={label} value={value}>
                     {label}
                   </option>
                 ))}
               </select>
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-sm font-medium text-[var(--muted)]">Repeat until</span>
+            </div>
+            <div className="min-w-0">
+              <label className="mb-1 block text-sm font-medium text-[var(--muted)]" htmlFor={`${scheduleId}-repeat-until`}>Repeat until</label>
               <input
+                id={`${scheduleId}-repeat-until`}
                 className="field"
                 disabled={readOnly || !repeat}
                 onChange={(event) => setRepeatUntil(event.target.value)}
                 type="date"
                 value={repeatUntil}
               />
-            </label>
+            </div>
           </div>
           {error ? <p role="alert" className="mt-4 rounded-lg bg-[#fff2e8] p-3 text-sm font-bold text-[#9a3412]">{error}</p> : null}
         </div>

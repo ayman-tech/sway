@@ -22,7 +22,7 @@ export type TaskEditorPayload = {
 
 const reminderOptions = [
   ["No heads up", ""],
-  ["10 min before", "10"],
+  ["15 min before", "15"],
   ["30 min before", "30"],
   ["1 hr before", "60"],
   ["3 hr before", "180"],
@@ -141,7 +141,7 @@ export function TaskEditorModal({
     setDate(dateValue(task));
     setTime(task?.due_at ? timeValue(task.due_at, task.recurrence_timezone) : "");
     setDuration(durationFromTask(task));
-    setReminder(task?.reminder_minutes_before?.toString() ?? "");
+    setReminder(task?.due_at ? task.reminder_minutes_before?.toString() ?? "" : "15");
     setRepeat(repeatBase(task?.recurrence_rule));
     setRepeatUntil(repeatUntilValue(task?.recurrence_rule, task?.recurrence_timezone));
     setError("");
@@ -320,7 +320,10 @@ export function TaskEditorModal({
               </select>
             </label>
             <label className="block">
-              <select aria-label="Reminder" className="field" disabled={(!date || !time) && !allowReminderOnly} onChange={(event) => setReminder(event.target.value)} value={reminder}>
+              <select aria-label="Reminder" className="field" disabled={(!date || !time) && !allowReminderOnly} onChange={(event) => setReminder(event.target.value)} value={(date && time) || allowReminderOnly ? reminder : ""}>
+                {reminder && !reminderOptions.some(([, value]) => value === reminder) ? (
+                  <option value={reminder}>{reminder} min before</option>
+                ) : null}
                 {reminderOptions.map(([label, value]) => (
                   <option key={label} value={value}>
                     {label}

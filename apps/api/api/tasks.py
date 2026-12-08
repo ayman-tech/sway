@@ -132,7 +132,9 @@ class TaskStore:
 def create_task(user: CurrentUser, payload: TaskCreate) -> Task:
     store = TaskStore(user)
     try:
-        return store.upsert(build_new_task(**payload.model_dump()))
+        data = payload.model_dump(exclude_unset=True)
+        data.setdefault("reminder_minutes_before", 15)
+        return store.upsert(build_new_task(**data))
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
 
@@ -153,6 +155,9 @@ def update_task(user: CurrentUser, task_id: str, payload: TaskUpdate) -> Task:
         due_date = None
     if "due_date" in data and data["due_date"] is not None and "due_at" not in data:
         due_at = None
+    default_reminder = existing.reminder_minutes_before
+    if due_at is not None and existing.due_at is None:
+        default_reminder = 15
     merged = {
         "title": data.get("title", existing.title),
         "description": data.get("description", existing.description),
@@ -161,7 +166,7 @@ def update_task(user: CurrentUser, task_id: str, payload: TaskUpdate) -> Task:
         "end_at": data.get("end_at", existing.end_at),
         "end_date": data.get("end_date", existing.end_date),
         "reminder_minutes_before": data.get(
-            "reminder_minutes_before", existing.reminder_minutes_before
+            "reminder_minutes_before", default_reminder
         ),
         "recurrence_rule": data.get("recurrence_rule", existing.recurrence_rule),
         "recurrence_timezone": data.get("recurrence_timezone", existing.recurrence_timezone),

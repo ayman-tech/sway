@@ -263,6 +263,16 @@ select {
   transition: padding-bottom 200ms ease;
 }
 
+/* Let the open menu extend over the next card while keeping the exit animation clipped. */
+.task-card-wrap:not(.is-leaving):has(.overflow-menu) {
+  position: relative;
+  z-index: 21;
+}
+
+.task-card-wrap:not(.is-leaving) > div:has(.overflow-menu) {
+  overflow: visible;
+}
+
 .task-card-wrap.is-leaving {
   grid-template-rows: 0fr;
   opacity: 0;

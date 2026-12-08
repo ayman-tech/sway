@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Trash2 } from "lucide-react";
+import { CalendarArrowDown, Check, Trash2 } from "lucide-react";
 import type { Task } from "@/lib/types";
 import { LinkedText } from "@/components/linked-text";
 import { OverflowMenu } from "@/components/overflow-menu";
@@ -22,6 +22,7 @@ export function TaskCard({
   onOpen,
   onComplete,
   onDelete,
+  onMoveToToday,
   compact = false,
   disabled = false,
   completeDisabled = disabled,
@@ -31,6 +32,7 @@ export function TaskCard({
   onOpen: (task: Task) => void;
   onComplete: (task: Task) => Promise<unknown>;
   onDelete: (task: Task) => Promise<void>;
+  onMoveToToday?: (task: Task) => void;
   compact?: boolean;
   disabled?: boolean;
   completeDisabled?: boolean;
@@ -78,7 +80,18 @@ export function TaskCard({
             </p>
           ) : null}
         </div>
-        {!disabled && task.source !== "google" && !task.is_preview ? (
+        {task.source !== "google" && !task.is_preview && onMoveToToday ? (
+          <button
+            aria-label={`Move ${task.title} to today`}
+            className="icon-button shrink-0"
+            disabled={disabled}
+            onClick={() => onMoveToToday(task)}
+            title="Move to today"
+            type="button"
+          >
+            <CalendarArrowDown size={20} aria-hidden="true" />
+          </button>
+        ) : !disabled && task.source !== "google" && !task.is_preview ? (
           <OverflowMenu
             actions={[{ label: "Delete task", icon: Trash2, danger: true, onSelect: () => onDelete(task) }]}
             label={`Actions for ${task.title}`}

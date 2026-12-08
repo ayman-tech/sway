@@ -4,6 +4,7 @@ import { DashboardWarning } from "@/components/dashboard-warning";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
+import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { RefreshCw } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Task } from "@/lib/types";
@@ -13,7 +14,7 @@ import { OverviewSummary } from "@/components/overview-summary";
 import { LaterTasks } from "@/components/later-tasks";
 import { CompleteOverdueButton } from "@/components/complete-overdue-button";
 import { TaskEditorModal, type TaskEditorPayload } from "@/components/task-editor-modal";
-import { formatLastSync, localDay, regroupSavedTasks } from "@/lib/task-view";
+import { addTaskDays, formatLastSync, localDay, regroupSavedTasks } from "@/lib/task-view";
 
 function currentDateContext() {
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -65,6 +66,24 @@ export function TaskList({ overview = false }: { overview?: boolean }) {
     mutationFn: ({ task, payload }: { task: Task; payload: Partial<TaskEditorPayload> }) =>
       taskData.mutate<Task>(`/tasks/${task.id}`, { method: "PATCH", body: JSON.stringify(payload) }),
     onSuccess: refresh,
+  });
+  const moveToToday = useMutation({
+    mutationFn: (task: Task) => {
+      const { today, timezone } = currentDateContext();
+      let payload: Partial<TaskEditorPayload>;
+      if (task.due_at) {
+        const time = formatInTimeZone(task.due_at, timezone, "HH:mm:ss.SSS");
+        const due = fromZonedTime(`${today}T${time}`, timezone);
+        const duration = task.end_at ? Date.parse(task.end_at) - Date.parse(task.due_at) : 0;
+        payload = { due_at: due.toISOString(), end_at: duration > 0 ? new Date(due.getTime() + duration).toISOString() : null };
+      } else if (task.due_date) {
+        const daySpan = task.end_date ? (Date.parse(task.end_date) - Date.parse(task.due_date)) / 86_400_000 : 0;
+        payload = { due_date: today, end_date: daySpan > 0 ? addTaskDays(today, daySpan) : null };
+      } else {
+        throw new Error("Choose a date for this task first.");
+      }
+      return taskData.mutate<Task>(`/tasks/${task.id}`, { method: "PATCH", body: JSON.stringify(payload) });
+    },
   });
   // The provider refreshes the task list and related views once after the last queued change.
   const complete = useMutation({
@@ -147,6 +166,16 @@ export function TaskList({ overview = false }: { overview?: boolean }) {
         {!canWrite ? <span className="sr-only">Tasks are read-only until refresh succeeds.</span> : null}
       </div> : null}
       {syncing ? <div role="status" aria-live="polite" className="sync-pill"><RefreshCw size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />Syncing…</div> : null}
+      {moveToToday.isError && moveToToday.variables ? (
+        <DashboardWarning
+          message={`Couldn’t move ${moveToToday.variables.title} to today. ${moveToToday.error.message}`}
+          disabled={!canWrite || syncing}
+          onRetry={() => {
+            const task = moveToToday.variables;
+            if (task) moveToToday.mutate(task);
+          }}
+        />
+      ) : null}
       {failedChange ? (
         <DashboardWarning
           message={taskCheck === "active"
@@ -181,10 +210,11 @@ export function TaskList({ overview = false }: { overview?: boolean }) {
                   onComplete={completeTask}
                   onDelete={(t) => remove.mutateAsync(t).catch(() => undefined)}
                   onOpen={setEditing}
+                  onMoveToToday={group.overdue ? (item) => moveToToday.mutate(item) : undefined}
                   compact={overview}
                   task={task}
                   completeDisabled={!canQueue || bulkBusy}
-                  disabled={!canWrite}
+                  disabled={!canWrite || moveToToday.isPending}
                   leaving={leaving.has(task.id)}
                 />
               ))}

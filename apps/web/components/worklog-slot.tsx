@@ -17,11 +17,12 @@ type Props = {
   status: SlotStatus;
   current: boolean;
   readOnly?: boolean;
+  placeholder?: string;
   labelPrefix?: string;
   onSave: (day: string, hour: number, note: string) => void;
 };
 
-export function WorklogSlot({ day, hour, serverNote, pendingNote, status, current, onSave, labelPrefix, readOnly = false }: Props) {
+export function WorklogSlot({ day, hour, serverNote, pendingNote, status, current, onSave, labelPrefix, placeholder = "What did you work on?", readOnly = false }: Props) {
   const [draft, setDraft] = useState(pendingNote ?? serverNote);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -109,7 +110,7 @@ export function WorklogSlot({ day, hour, serverNote, pendingNote, status, curren
           clearTimeout(timer.current);
           timer.current = setTimeout(flush, AUTOSAVE_DELAY_MS);
         }}
-        placeholder="What did you work on?"
+        placeholder={placeholder}
         ref={textarea}
         rows={1}
         readOnly={readOnly}

@@ -8,6 +8,7 @@ from fastapi import HTTPException, status
 from postgrest.exceptions import APIError
 
 from api.auth import CurrentUser
+from api.observability import timed_stage
 from api.schemas import WorkLogEntryOut
 from sway_core.datetime_utils import utc_now
 
@@ -42,23 +43,25 @@ def _table(user: CurrentUser):
 
 
 def _prune(user: CurrentUser, today: date) -> None:
-    _table(user).delete().eq("user_id", user.id).lt("entry_date", window_start(today).isoformat()).execute()
+    with timed_stage("supabase.worklog.prune"):
+        _table(user).delete().eq("user_id", user.id).lt("entry_date", window_start(today).isoformat()).execute()
 
 
 def list_entries(user: CurrentUser, today: date) -> list[WorkLogEntryOut]:
     validate_today(today, utc_now().date())
     try:
         _prune(user, today)
-        res = (
-            _table(user)
-            .select("entry_date,hour_slot,note")
-            .eq("user_id", user.id)
-            .gte("entry_date", window_start(today).isoformat())
-            .lte("entry_date", today.isoformat())
-            .order("entry_date")
-            .order("hour_slot")
-            .execute()
-        )
+        with timed_stage("supabase.worklog.select"):
+            res = (
+                _table(user)
+                .select("entry_date,hour_slot,note")
+                .eq("user_id", user.id)
+                .gte("entry_date", window_start(today).isoformat())
+                .lte("entry_date", today.isoformat())
+                .order("entry_date")
+                .order("hour_slot")
+                .execute()
+            )
     except APIError as exc:
         if _is_missing_table(exc):
             raise _unavailable() from exc

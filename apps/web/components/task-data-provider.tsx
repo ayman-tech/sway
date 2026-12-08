@@ -211,7 +211,7 @@ export function TaskDataProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!tasks.error) return;
     lock();
-    if (tasks.error instanceof ApiError && (tasks.error.status === 401 || tasks.error.status === 403)) {
+    if (tasks.error instanceof ApiError && tasks.error.status === 401) {
       generation.current++;
       setSnapshot(null); setAuthError("Your session could not be verified. Sign in again to continue.");
       void claimSnapshotOwner(null).catch(quarantineSnapshots);
@@ -333,7 +333,7 @@ export function TaskDataProvider({ children }: { children: React.ReactNode }) {
     return next;
   };
 
-  const rejectedSession = tasks.error instanceof ApiError && (tasks.error.status === 401 || tasks.error.status === 403);
+  const rejectedSession = tasks.error instanceof ApiError && tasks.error.status === 401;
   if (authPending) return <SessionLoader />;
   if (!session || authError || rejectedSession) return <div className="mx-auto max-w-lg p-6" role="status">
       <div className="rounded-xl border border-[#f2c6a8] bg-[#fff2e8] p-3 text-sm text-[#9a3412]">
@@ -345,7 +345,8 @@ export function TaskDataProvider({ children }: { children: React.ReactNode }) {
       </div>
   </div>;
 
-  return <Context.Provider value={{ session, groups: tasks.data ?? snapshot?.groups, saved: tasks.data === undefined && Boolean(snapshot),
+  const tasksForbidden = tasks.error instanceof ApiError && tasks.error.status === 403;
+  return <Context.Provider value={{ session, groups: tasksForbidden ? undefined : tasks.data ?? snapshot?.groups, saved: !tasksForbidden && tasks.data === undefined && Boolean(snapshot),
     fetchedAt: tasks.data === undefined ? snapshot?.fetchedAt ?? null : fetchedAt,
     canWrite: !locked && online && !tasks.error && !busy.current,
     canQueue: online && !tasks.error && ((!locked && !busy.current) || pendingCount > 0 || settling),

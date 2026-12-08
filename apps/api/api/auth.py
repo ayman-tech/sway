@@ -65,14 +65,19 @@ def _auth_failure(exc: Exception) -> HTTPException:
     if isinstance(exc, AuthInvalidJwtError):
         return HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token.")
     if isinstance(exc, AuthApiError):
-        if exc.status >= 500:
-            log_upstream_failure("auth_service", exc)
-            return HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Authentication service is unavailable.")
-        return HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token.")
+        rejected = exc.status in {401, 403} or (
+            exc.status == 400
+            and exc.code in {"bad_jwt", "no_authorization", "session_not_found", "user_not_found"}
+        )
+        if rejected:
+            return HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token.")
+        log_upstream_failure("auth_service", exc, upstream_status=exc.status)
+        return HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Authentication service is unavailable.")
     if isinstance(exc, AuthError):
         log_upstream_failure("auth_unknown", exc)
         return HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Authentication service is unavailable.")
-    return HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token.")
+    log_upstream_failure("auth_verifier", exc)
+    return HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Authentication service is unavailable.")
 
 
 def _claims_from_response(response: object | None) -> Mapping[str, Any] | None:

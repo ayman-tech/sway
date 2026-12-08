@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import type { WorkLogEntry } from "@/lib/types";
 import { beginSnapshotMutation, finishSnapshotMutation, quarantineSnapshots, type WorklogSnapshot } from "@/lib/task-snapshots";
 import { shouldRetryTaskRead, taskRetryDelay } from "@/lib/task-recovery";
+import { worklogQueryKey, type WorklogRead } from "./use-worklog-view";
 import { windowDays } from "@/lib/worklog";
 import type { SlotStatus } from "./worklog-slot";
 
@@ -28,7 +29,7 @@ function withEntry(entries: WorkLogEntry[] | undefined, entry: WorkLogEntry) {
 
 export function useWorklogSave(userId: string, today: string, timezone: string, canEdit: boolean,
   setSnapshot: Dispatch<SetStateAction<WorklogSnapshot | null>>,
-  onUpdated?: (old: WorklogSnapshot, entries: WorkLogEntry[]) => void,
+  onUpdated?: (previous: WorkLogEntry[], entries: WorkLogEntry[]) => void,
 ) {
   const qc = useQueryClient();
   const mutationKey = ["worklog-save", userId];
@@ -58,11 +59,11 @@ export function useWorklogSave(userId: string, today: string, timezone: string, 
     onSuccess: async (entry, variables) => {
       await qc.cancelQueries({ queryKey: worklogKey });
       setSnapshot(old => old && old.userId === userId ? { ...old, entries: withEntry(old.entries, entry) } : old);
-      const key = ["worklog", userId, timezone, windowDays(variables.today)[0], variables.today];
-      const old = qc.getQueryData<WorklogSnapshot>(key);
+      const key = worklogQueryKey(userId, timezone, variables.today);
+      const old = qc.getQueryData<WorklogRead>(key);
       if (!old) return;
       const entries = withEntry(old.entries, entry);
-      onUpdated?.(old, entries);
+      onUpdated?.(old.entries, entries);
       qc.setQueryData(key, { ...old, entries });
     },
     onSettled: () => {

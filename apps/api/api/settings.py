@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from api.auth import CurrentUser
+from api.observability import timed_stage
 from api.schemas import SettingsOut, SettingsUpdate
 from postgrest.exceptions import APIError
 from sway_core.datetime_utils import from_iso, to_iso
@@ -12,7 +13,8 @@ DEFAULT_SETTINGS = SettingsOut()
 
 def get_user_settings(user: CurrentUser) -> SettingsOut:
     try:
-        res = user.client.table("user_settings").select("*").eq("user_id", user.id).limit(1).execute()
+        with timed_stage("supabase.settings.select"):
+            res = user.client.table("user_settings").select("*").eq("user_id", user.id).limit(1).execute()
     except APIError as exc:
         if exc.args and isinstance(exc.args[0], dict) and exc.args[0].get("code") == "PGRST205":
             return DEFAULT_SETTINGS

@@ -5,46 +5,56 @@ import { useQuery } from "@tanstack/react-query";
 import { useTaskData } from "@/components/task-data-provider";
 import { useAfterFirstTaskLoad } from "@/components/use-task-load-order";
 import { useWorklogView } from "@/components/use-worklog-view";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { DashboardWarning } from "./dashboard-warning";
 import { WorklogSlot } from "./worklog-slot";
 import { useNow } from "./use-now";
 import { useWorklogSave } from "./use-worklog-save";
-import type { UserSettings } from "@/lib/types";
+import { shouldRetryTaskRead, taskRetryDelay } from "@/lib/task-recovery";
 import { currentShiftDay, scheduleSlots, parseDay, windowDays, worklogProgress } from "@/lib/worklog";
 
 export function OverviewSummary({ today, timezone, pendingToday }: {
   today: string; timezone: string; pendingToday?: number;
 }) {
-  const { session } = useTaskData();
+  const tasks = useTaskData();
+  const { session } = tasks;
   const ready = useAfterFirstTaskLoad();
-  const { view, workQuery, online, setSnapshot } = useWorklogView(today, timezone, !ready);
+  const { workQuery, settingsQuery, start, end, goal, entries, entriesDay, online, setSnapshot } = useWorklogView(today, timezone, !ready);
   const now = useNow();
   const hour = now.getHours();
-  // Observe the settings read already shared by the shell and work log. This
-  // lets a first-time visitor type as soon as their schedule is available.
-  const { data: settings } = useQuery({
-    queryKey: ["settings"],
-    queryFn: ({ signal }) => api<UserSettings>("/settings", { signal }, { expectedUserId: session.user.id }),
-    enabled: false,
-  });
-  const start = settings?.work_start_hour ?? view?.start;
-  const end = settings?.work_end_hour ?? view?.end;
   const shift = start !== undefined && end !== undefined && scheduleSlots(start, end).includes(hour)
     ? currentShiftDay(now, start, end) : null;
-  const { saveEntry, statusFor, pendingNoteFor, retryFailedSaves, hasFailedSaves } = useWorklogSave(session.user.id, today, timezone, online, setSnapshot);
+  const canEditNote = online && start !== undefined && end !== undefined && ![401, 403].some(
+    status => workQuery.error instanceof ApiError && workQuery.error.status === status,
+  );
+  const { saveEntry, statusFor, pendingNoteFor, retryFailedSaves, hasFailedSaves } = useWorklogSave(session.user.id, today, timezone, canEditNote, setSnapshot);
   const completed = useQuery({
     queryKey: ["completed", "due-count", session.user.id, today, timezone],
     enabled: ready,
     queryFn: ({ signal }) => api<number>(`/tasks/completed/count?day=${today}&timezone_name=${encodeURIComponent(timezone)}`, { signal }, { expectedUserId: session.user.id }),
     staleTime: 30_000,
+    retry: shouldRetryTaskRead,
+    retryDelay: taskRetryDelay,
   });
   const done = completed.data;
   const total = pendingToday !== undefined && done !== undefined ? pendingToday + done : undefined;
   const days = windowDays(today);
-  const { counts, total: weeklyHours } = worklogProgress(days, view?.entries ?? []);
-  const hasFullWeek = view?.today === today;
-  const goal = view?.goal;
+  const { counts, total: weeklyHours } = worklogProgress(days, entries ?? []);
+  const hasFullWeek = entriesDay === today;
+  const firstKnownDay = entriesDay ? windowDays(entriesDay)[0] : undefined;
+  const currentNoteKnown = shift && entriesDay && firstKnownDay && shift >= firstKnownDay && shift <= entriesDay;
+  const tasksFailed = Boolean(tasks.error && !tasks.fetching && !tasks.waitingForNetwork);
+  const failedReads = [settingsQuery, workQuery, completed].filter(query => query.isError && query.fetchStatus === "idle");
+  const failureSources = [
+    tasksFailed && "tasks",
+    failedReads.includes(settingsQuery) && "work schedule",
+    failedReads.includes(workQuery) && "work log",
+    failedReads.includes(completed) && "completion count",
+  ].filter(Boolean);
+  const warning = [
+    hasFailedSaves && "Some work log changes weren’t saved.",
+    failureSources.length > 0 && `Couldn’t refresh: ${failureSources.join(", ")}.`,
+  ].filter(Boolean).join(" ");
   const max = Math.max(1, ...counts.map(item => item.count));
   const date = parseDay(today);
   return (
@@ -68,7 +78,7 @@ export function OverviewSummary({ today, timezone, pendingToday }: {
             <div className="overview-bars">
               {counts.map(({ day, count }) => {
                 const date = parseDay(day);
-                const known = view && day <= view.today && day >= windowDays(view.today)[0];
+                const known = entriesDay && firstKnownDay && day <= entriesDay && day >= firstKnownDay;
                 const label = date.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
                 const title = known ? `${label}, ${count} hours logged` : `${label}, hours unavailable`;
                 return <Link href={`/dashboard/worklog?day=${day}`} key={day} title={title} aria-label={title}>
@@ -87,26 +97,31 @@ export function OverviewSummary({ today, timezone, pendingToday }: {
             </span>
           )}
         </Link>
-        {view && !workQuery.data && <small>Saved work log</small>}
+        {entries && !workQuery.data && <small>Saved work log</small>}
       </div>
-      {hasFailedSaves || (workQuery.isError && !workQuery.isFetching) || (completed.isError && !completed.isFetching) ? (
+      {warning && (
         <DashboardWarning
-          message={hasFailedSaves ? "Some work log changes weren’t saved." : "Couldn’t refresh progress."}
+          message={warning}
           disabled={!online}
           onRetry={() => {
-            if (completed.isError) void completed.refetch();
-            if (!retryFailedSaves() && workQuery.isError) void workQuery.refetch();
+            if (tasksFailed) tasks.retry();
+            const saving = canEditNote && retryFailedSaves();
+            for (const query of failedReads) {
+              if (query === workQuery && saving) continue;
+              void query.refetch({ cancelRefetch: false });
+            }
           }}
         />
-      ) : null}
+      )}
       {shift && (
         <div className="max-w-3xl">
           <WorklogSlot
             key={`${session.user.id}:${shift}:${hour}`}
             day={shift} hour={hour} current labelPrefix="Current hour · "
-            serverNote={view?.entries.find(entry => entry.entry_date === shift && entry.hour_slot === hour)?.note ?? ""}
+            serverNote={entries?.find(entry => entry.entry_date === shift && entry.hour_slot === hour)?.note ?? ""}
             pendingNote={pendingNoteFor(shift, hour)}
-            status={statusFor(shift, hour)} readOnly={!online} onSave={saveEntry}
+            status={statusFor(shift, hour)} readOnly={!canEditNote} onSave={saveEntry}
+            placeholder={currentNoteKnown ? undefined : workQuery.isError ? "Couldn’t load this entry" : "Loading this entry…"}
           />
           {!online && <p className="mt-1 text-xs text-[var(--muted)]">Reconnect to save changes.</p>}
         </div>

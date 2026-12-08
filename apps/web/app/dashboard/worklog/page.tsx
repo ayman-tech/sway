@@ -9,7 +9,7 @@ import type { UserSettings } from "@/lib/types";
 import { useReleaseTasksWhen } from "@/components/use-task-load-order";
 import { WorklogSlot } from "@/components/worklog-slot";
 import { useTaskData } from "@/components/task-data-provider";
-import { beginSnapshotMutation, finishSnapshotMutation, quarantineSnapshots, type WorklogSnapshot } from "@/lib/task-snapshots";
+import { beginSnapshotMutation, finishSnapshotMutation, quarantineSnapshots } from "@/lib/task-snapshots";
 import { useWorklogView } from "@/components/use-worklog-view";
 import { useNow } from "@/components/use-now";
 import { useWorklogSave } from "@/components/use-worklog-save";
@@ -39,22 +39,23 @@ export default function WorklogPage() {
   useEffect(() => { if (!celebration) return; const timer = setTimeout(() => setCelebration(false), 4500); return () => clearTimeout(timer); }, [celebration]);
 
   // Shares the cache entry the dashboard shell fills, so settings load once.
-  const { workQuery, view, online, setSnapshot } = useWorklogView(today, timezone);
+  const { workQuery, settingsQuery, view, online, setSnapshot } = useWorklogView(today, timezone);
   // This page's data goes first; the task list loads once it has arrived (or failed).
   useReleaseTasksWhen(workQuery.isFetched);
   const start = view?.start;
   const end = view?.end;
   const ready = Boolean(view);
   const canEditNotes = ready && online;
-  const canEditGoal = Boolean(workQuery.data && !workQuery.error && online);
+  const canEditGoal = Boolean(settingsQuery.data && !settingsQuery.error && online);
 
   const shiftDay = start !== undefined && end !== undefined ? currentShiftDay(now, start, end) : today;
   const day = picked && days.includes(picked) ? picked : shiftDay;
   const dayIndex = days.indexOf(day);
 
-  const { saveEntry, statusFor, pendingNoteFor, retryFailedSaves, hasFailedSaves } = useWorklogSave(userId, today, timezone, canEditNotes, setSnapshot, (old, entries) => {
-      const badge = `${userId}:${today}:${old.goal}`;
-      if (old.goal && worklogProgress(days, old.entries).total < old.goal && worklogProgress(days, entries).total >= old.goal && !celebrated.current.has(badge)) {
+  const { saveEntry, statusFor, pendingNoteFor, retryFailedSaves, hasFailedSaves } = useWorklogSave(userId, today, timezone, canEditNotes, setSnapshot, (previous, entries) => {
+      const goal = view?.goal;
+      const badge = `${userId}:${today}:${goal}`;
+      if (goal && worklogProgress(days, previous).total < goal && worklogProgress(days, entries).total >= goal && !celebrated.current.has(badge)) {
         celebrated.current.add(badge); setCelebration(true);
       }
   });
@@ -85,8 +86,7 @@ export default function WorklogPage() {
     try {
       const settings = await api<UserSettings>("/settings", { method: "PATCH", body: JSON.stringify({ work_weekly_goal_hours: goal }) }, { expectedUserId: userId });
       qc.setQueryData(["settings"], settings);
-      qc.setQueryData<WorklogSnapshot>(["worklog", userId, timezone, days[0], today], (old) => old ? { ...old, goal: settings.work_weekly_goal_hours } : old);
-      setSnapshot(null); setCelebration(false);
+      setCelebration(false);
     } finally {
       if (ticket) await finishSnapshotMutation(ticket).catch(quarantineSnapshots);
       void qc.invalidateQueries({ queryKey: ["worklog"] });
@@ -104,16 +104,19 @@ export default function WorklogPage() {
     }
   };
 
-  const error = workQuery.error;
+  const notesFailed = workQuery.isError && workQuery.fetchStatus === "idle";
+  const settingsFailed = settingsQuery.isError && settingsQuery.fetchStatus === "idle";
+  const error = notesFailed ? workQuery.error : settingsFailed ? settingsQuery.error : null;
   const waitingForNetwork = !online || workQuery.fetchStatus === "paused";
-  const retrying = workQuery.isFetching;
+  const retrying = workQuery.isFetching || settingsQuery.isFetching;
   const syncFailure = hasFailedSaves
     ? "Some work log changes weren’t saved."
-    : error && !retrying
+    : error
       ? ready ? "Couldn’t refresh the work log." : error instanceof ApiError ? error.message : "Unable to load your work log."
       : null;
   const retry = () => {
-    if (!(canEditNotes && retryFailedSaves()) && error) void workQuery.refetch();
+    if (settingsFailed) void settingsQuery.refetch({ cancelRefetch: false });
+    if (!(canEditNotes && retryFailedSaves()) && notesFailed) void workQuery.refetch({ cancelRefetch: false });
   };
 
   const renderSlot = (hour: number) => (

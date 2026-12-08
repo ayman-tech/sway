@@ -5,7 +5,7 @@ import { DashboardWarning, DASHBOARD_WARNINGS_ID } from "@/components/dashboard-
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarCheck,
   CalendarDays,
@@ -23,6 +23,7 @@ import { supabase } from "@/lib/supabase";
 import { SwayLogo } from "@/components/sway-logo";
 import { ReminderPoller } from "@/components/reminder-poller";
 import { GoogleSyncTrigger } from "@/components/google-sync-trigger";
+import { settingsQueryOptions } from "@/lib/settings-query";
 import { api } from "@/lib/api";
 import type { Task, UserSettings } from "@/lib/types";
 import { useTheme } from "@/components/theme-provider";
@@ -54,7 +55,6 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const taskData = useTaskData();
   const afterTasks = useAfterFirstTaskLoad();
-  const [shellSettingsSettled, setShellSettingsSettled] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [displayName, setDisplayName] = useState("");
@@ -74,37 +74,31 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     },
   });
 
+  const settings = useQuery({
+    ...settingsQueryOptions(taskData.session.user.id),
+    enabled: afterTasks && pathname !== "/dashboard/overview" && pathname !== "/dashboard/worklog",
+  });
   useEffect(() => {
-    // Settings only affect the theme and the avatar initials, so they wait for the task list.
-    if (!afterTasks) return;
+    if (!settings.data || settings.isError) return;
     const controller = new AbortController();
-        qc.fetchQuery({
-          queryKey: ["settings"],
-          queryFn: ({ signal }) => api<UserSettings>("/settings", { signal }),
-          staleTime: 30_000,
-        })
-          .then(async (settings) => {
-            let active = settings;
-            const metadata = taskData.session.user.user_metadata;
-            if (!settings.first_name && metadata?.first_name) {
-              active = await api<UserSettings>("/settings", {
-                signal: controller.signal,
-                method: "PATCH",
-                body: JSON.stringify({
-                  first_name: metadata.first_name,
-                  last_name: metadata.last_name ?? null,
-                }),
-              }, { expectedUserId: taskData.session.user.id });
-              qc.setQueryData(["settings"], active);
-            }
-            if (controller.signal.aborted) return;
-            setTheme(active.theme);
-            setDisplayName([active.first_name, active.last_name].filter(Boolean).join(" "));
-          })
-          .catch(() => undefined)
-          .finally(() => { if (!controller.signal.aborted) setShellSettingsSettled(true); });
+    const profile = settings.data;
+    const applyProfile = (updated: UserSettings) => {
+      setTheme(updated.theme);
+      setDisplayName([updated.first_name, updated.last_name].filter(Boolean).join(" "));
+    };
+    applyProfile(profile);
+    const metadata = taskData.session.user.user_metadata;
+    if (!profile.first_name && metadata?.first_name) {
+      void api<UserSettings>("/settings", {
+        signal: controller.signal,
+        method: "PATCH",
+        body: JSON.stringify({ first_name: metadata.first_name, last_name: metadata.last_name ?? null }),
+      }, { expectedUserId: taskData.session.user.id }).then(updated => {
+        if (!controller.signal.aborted) qc.setQueryData(["settings"], updated);
+      }).catch(() => undefined);
+    }
     return () => controller.abort();
-  }, [taskData.session.user.id, setTheme, afterTasks, qc]);
+  }, [settings.data, settings.isError, taskData.session.user, setTheme, qc]);
 
   useEffect(() => {
     const updateName = (event: Event) => {
@@ -191,12 +185,12 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
       <main className="dashboard-main min-w-0 px-4 pt-4 lg:px-8 lg:py-6">
         <div id={DASHBOARD_WARNINGS_ID} className="space-y-2 not-empty:mb-4" />
-        {taskData.error && !taskData.fetching ? (
+        {pathname !== "/dashboard/overview" && taskData.error && !taskData.fetching ? (
           <DashboardWarning message={`Couldn’t sync tasks. ${taskData.error.message}`} onRetry={taskData.retry} disabled={taskData.waitingForNetwork} />
         ) : null}
         {signOutError ? <DashboardWarning message={signOutError} onRetry={() => void signOut()} /> : null}
         <ReminderPoller />
-        <GoogleSyncTrigger shellReady={shellSettingsSettled} />
+        <GoogleSyncTrigger shellReady={afterTasks && settings.isFetched} />
         {children}
       </main>
 

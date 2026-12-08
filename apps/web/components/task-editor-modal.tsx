@@ -303,12 +303,13 @@ export function TaskEditorModal({
               value={description}
             />
           </label>
-          <div className="task-editor-grid grid grid-cols-2 gap-2">
+          <div className="task-editor-grid grid grid-cols-2 items-end gap-2">
             <label className="block">
               <input aria-label="Due date" className="field" disabled={readOnly} onChange={(event) => setDate(event.target.value)} type="date" value={date} />
             </label>
             <label className="block">
-              <input aria-label="Due time" className="field" disabled={readOnly || !date} onChange={(event) => setTime(event.target.value)} type="time" value={time} />
+              <span className="mb-1 block text-sm font-medium text-[var(--muted)]">Due time</span>
+              <input className="field" disabled={readOnly || !date} onChange={(event) => setTime(event.target.value)} type="time" value={time} />
             </label>
             <label className="block">
               <select aria-label="Task duration" className="field" disabled={readOnly || !date || !time} onChange={(event) => setDuration(event.target.value)} value={duration}>
@@ -341,12 +342,11 @@ export function TaskEditorModal({
               </select>
             </label>
             <label className="block">
+              <span className="mb-1 block text-sm font-medium text-[var(--muted)]">Repeat until</span>
               <input
-                aria-label="Repeat until"
                 className="field"
                 disabled={readOnly || !repeat}
                 onChange={(event) => setRepeatUntil(event.target.value)}
-                placeholder="Repeat until"
                 type="date"
                 value={repeatUntil}
               />

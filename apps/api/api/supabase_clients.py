@@ -24,7 +24,8 @@ def shared_http_client() -> httpx.Client:
     """Return the connection pool owned by the current API worker process."""
 
     return httpx.Client(
-        http2=True,
+        # Avoid HTTP/2 stream errors seen when reconnecting after idle periods.
+        http2=False,
         timeout=httpx.Timeout(
             IO_TIMEOUT_SECONDS,
             connect=CONNECT_TIMEOUT_SECONDS,

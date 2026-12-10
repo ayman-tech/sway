@@ -38,7 +38,7 @@ def test_shared_transport_has_bounded_pool_and_timeouts(monkeypatch) -> None:
     second = clients.shared_http_client()
 
     assert first is second
-    assert captured["http2"] is True
+    assert captured["http2"] is False
     assert captured["timeout"].connect == clients.CONNECT_TIMEOUT_SECONDS
     assert captured["timeout"].read == clients.IO_TIMEOUT_SECONDS
     assert captured["timeout"].write == clients.IO_TIMEOUT_SECONDS

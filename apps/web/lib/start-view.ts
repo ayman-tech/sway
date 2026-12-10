@@ -12,7 +12,12 @@ export const START_VIEWS = [
 export type StartView = (typeof START_VIEWS)[number]["value"];
 
 export const DEFAULT_START_VIEW: StartView = "overview";
+export const DASHBOARD_START_PATH = "/dashboard";
 const STORAGE_KEY = "sway-start-view";
+
+export function isOverviewPath(pathname: string) {
+  return pathname === DASHBOARD_START_PATH || pathname === startViewHref(DEFAULT_START_VIEW);
+}
 
 export function isStartView(value: unknown): value is StartView {
   return START_VIEWS.some((view) => view.value === value);

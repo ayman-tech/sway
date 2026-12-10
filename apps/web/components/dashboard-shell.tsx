@@ -32,9 +32,11 @@ import { useDialogBehavior } from "@/components/use-dialog-behavior";
 import { usePush } from "@/components/push-provider";
 import { useTaskData } from "@/components/task-data-provider";
 import { useAfterFirstTaskLoad } from "@/components/use-task-load-order";
+import { DEFAULT_START_VIEW, isOverviewPath, startViewHref } from "@/lib/start-view";
 
+const overviewHref = startViewHref(DEFAULT_START_VIEW);
 const items = [
-  { href: "/dashboard/overview", label: "Overview", icon: House },
+  { href: overviewHref, label: "Overview", icon: House },
   { href: "/dashboard/tasks", label: "Tasks", icon: ListTodo },
   { href: "/dashboard/worklog", label: "Work log", icon: NotebookPen },
   { href: "/dashboard/calendar", label: "Calendar", icon: CalendarDays },
@@ -47,12 +49,13 @@ const primaryItems = items.slice(0, 3);
 const moreItems = items.slice(3);
 
 function itemIsActive(pathname: string, href: string) {
-  return pathname === href || (pathname === "/dashboard" && href === "/dashboard/tasks");
+  return href === overviewHref ? isOverviewPath(pathname) : pathname === href;
 }
 
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
+  const onOverview = isOverviewPath(pathname);
   const taskData = useTaskData();
   const afterTasks = useAfterFirstTaskLoad();
   const [createOpen, setCreateOpen] = useState(false);
@@ -76,7 +79,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
   const settings = useQuery({
     ...settingsQueryOptions(taskData.session.user.id),
-    enabled: afterTasks && pathname !== "/dashboard/overview" && pathname !== "/dashboard/worklog",
+    enabled: afterTasks && !onOverview && pathname !== "/dashboard/worklog",
   });
   useEffect(() => {
     if (!settings.data || settings.isError) return;
@@ -146,7 +149,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         </button>
         <nav aria-label="Dashboard navigation" className="min-h-0 flex-1 space-y-2 overflow-y-auto">
           {items.map((item) => {
-            const active = pathname === item.href || (pathname === "/dashboard" && item.href.endsWith("tasks"));
+            const active = itemIsActive(pathname, item.href);
             return (
               <Link
                 aria-current={active ? "page" : undefined}
@@ -176,7 +179,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       <header className="mobile-topbar lg:hidden">
-        {pathname === "/dashboard/overview" && <span className="flex items-center gap-1.5 font-bold"><SwayLogo size={22} /> Sway</span>}
+        {onOverview && <span className="flex items-center gap-1.5 font-bold"><SwayLogo size={22} /> Sway</span>}
         <h1>{pageTitle}</h1>
         <button aria-label="Open account menu" className="mobile-avatar" onClick={() => setMoreOpen(true)} type="button">
           {initials}
@@ -185,7 +188,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
       <main className="dashboard-main min-w-0 px-4 pt-4 lg:px-8 lg:py-6">
         <div id={DASHBOARD_WARNINGS_ID} className="space-y-2 not-empty:mb-4" />
-        {pathname !== "/dashboard/overview" && taskData.error && !taskData.fetching ? (
+        {!onOverview && taskData.error && !taskData.fetching ? (
           <DashboardWarning message={`Couldn’t sync tasks. ${taskData.error.message}`} onRetry={taskData.retry} disabled={taskData.waitingForNetwork} />
         ) : null}
         {signOutError ? <DashboardWarning message={signOutError} onRetry={() => void signOut()} /> : null}

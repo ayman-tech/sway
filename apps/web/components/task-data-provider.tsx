@@ -26,8 +26,7 @@ type TaskData = {
 const Context = createContext<TaskData | null>(null);
 const channelName = "sway-task-view";
 // Pages whose own data loads first; the task list waits for them (or the fallback) before fetching.
-// "/dashboard" is the brief stop before the start-page redirect lands on one of these pages.
-const HOLD_PATHS = new Set(["/dashboard", "/dashboard/worklog"]);
+const HOLD_PATHS = new Set(["/dashboard/worklog"]);
 const HOLD_FALLBACK_MS = 8_000;
 // Safety net so the "syncing" state can't stick if the follow-up refresh never starts.
 const SETTLE_FALLBACK_MS = 15_000;

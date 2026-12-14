@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { usePathname } from "next/navigation";
+import { DASHBOARD_THEME_KEY, LANDING_THEME_KEY } from "@/lib/theme-preference";
 
 export type ThemePreference = "light" | "dark" | "system";
 
@@ -36,30 +37,33 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<ThemePreference>("system");
   const [landingTheme, setLandingThemeState] = useState<ThemePreference>("system");
   const [activeTheme, setActiveTheme] = useState<"light" | "dark">("light");
+  const [preferencesReady, setPreferencesReady] = useState(false);
   const setTheme = useCallback((next: ThemePreference) => {
-    try { window.localStorage.setItem("sway-theme", next); } catch { /* Keep working when storage is blocked. */ }
+    try { window.localStorage.setItem(DASHBOARD_THEME_KEY, next); } catch { /* Keep working when storage is blocked. */ }
     setThemeState(next);
   }, []);
   const setLandingTheme = useCallback((next: ThemePreference) => {
-    try { window.localStorage.setItem("sway-landing-theme", next); } catch { /* Keep working when storage is blocked. */ }
+    try { window.localStorage.setItem(LANDING_THEME_KEY, next); } catch { /* Keep working when storage is blocked. */ }
     setLandingThemeState(next);
   }, []);
   const effectiveTheme = pathname === "/" ? landingTheme : theme;
 
   useEffect(() => {
     try {
-      setThemeState(validTheme(window.localStorage.getItem("sway-theme")));
-      setLandingThemeState(validTheme(window.localStorage.getItem("sway-landing-theme")));
+      setThemeState(validTheme(window.localStorage.getItem(DASHBOARD_THEME_KEY)));
+      setLandingThemeState(validTheme(window.localStorage.getItem(LANDING_THEME_KEY)));
     } catch { /* Default to system when storage is blocked. */ }
+    setPreferencesReady(true);
   }, []);
 
   useEffect(() => {
+    if (!preferencesReady) return;
     setActiveTheme(applyTheme(effectiveTheme));
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const listener = () => setActiveTheme(applyTheme(effectiveTheme));
     media.addEventListener("change", listener);
     return () => media.removeEventListener("change", listener);
-  }, [effectiveTheme]);
+  }, [effectiveTheme, preferencesReady]);
 
   const value = useMemo(
     () => ({

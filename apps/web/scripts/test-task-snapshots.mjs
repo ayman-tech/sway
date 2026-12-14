@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { IDBFactory } from "fake-indexeddb";
 import { beginSnapshotMutation, claimSnapshotOwner, finishSnapshotMutation, loadTaskSnapshot,
-  quarantineSnapshots, readSnapshotTicket, saveTaskSnapshot, setSnapshotPreference,
+  quarantineSnapshots, readSnapshotTicket, restoreTaskSnapshot, saveTaskSnapshot, setSnapshotPreference,
   validSnapshot, SNAPSHOT_TTL, SNAPSHOT_LIMIT } from "../lib/task-snapshots.ts";
 import { withDeadline } from "../lib/request-deadline.ts";
 import { worklogProgress, windowDays } from "../lib/worklog.ts";
@@ -273,6 +273,32 @@ test("stores only a valid account-scoped snapshot; repeated opening retains it",
   assert.deepEqual((await loadTaskSnapshot("a", "UTC")).groups, groups);
   assert.equal(await loadTaskSnapshot("b", "UTC"), null);
   assert.equal(await loadTaskSnapshot("a", "America/New_York"), null);
+});
+test("startup restores a two-day-old snapshot for the same account", async () => {
+  const ticket = await seed();
+  const fetchedAt = Date.now() - 2 * 24 * 60 * 60 * 1000;
+  await saveTaskSnapshot(ticket, "UTC", groups, fetchedAt);
+  assert.deepEqual(await restoreTaskSnapshot("a", "UTC"), {
+    enabled: true, snapshot: { ...snapshot(), fetchedAt }, result: "hit",
+  });
+  assert.equal((await restoreTaskSnapshot("a", "America/New_York")).result, "missing");
+  assert.deepEqual(await restoreTaskSnapshot("b", "UTC"), {
+    enabled: true, snapshot: null, result: "owner-changed",
+  });
+  assert.equal((await restoreTaskSnapshot("a", "UTC")).snapshot, null);
+});
+
+test("startup honors disabled and quarantined storage", async () => {
+  await seed();
+  await setSnapshotPreference(false);
+  assert.deepEqual(await restoreTaskSnapshot("a", "UTC"), {
+    enabled: false, snapshot: null, result: "disabled",
+  });
+  await setSnapshotPreference(true);
+  quarantineSnapshots();
+  assert.deepEqual(await restoreTaskSnapshot("a", "UTC"), {
+    enabled: false, snapshot: null, result: "quarantined",
+  });
 });
 test("an empty authoritative result replaces old tasks", async () => {
   const ticket = await seed();

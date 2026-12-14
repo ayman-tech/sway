@@ -98,13 +98,18 @@ async function transaction<T>(work: (meta: Meta, saveMeta: (value: Meta) => void
   } finally { db.close(); }
 }
 
+function reconcileOwner(meta: Meta, userId: string | null, save: (value: Meta) => void, snapshots: IDBObjectStore, blocked: boolean) {
+  if (meta.owner === userId && userId !== null && !blocked) return meta;
+  snapshots.clear();
+  const updated = { ...resetSnapshotFences(meta), owner: userId };
+  save(updated);
+  return updated;
+}
+
 export function claimSnapshotOwner(userId: string | null) {
   return transaction<boolean>((meta, save, snapshots, done) => {
-    if (meta.owner !== userId || userId === null || quarantined()) {
-      snapshots.clear();
-      meta = { ...resetSnapshotFences(meta), owner: userId };
-      save(meta);
-    }
+    const blocked = quarantined();
+    meta = reconcileOwner(meta, userId, save, snapshots, blocked);
     // Do not re-enable a quarantined cache until a deliberate Settings toggle.
     const cursor = snapshots.openCursor();
     cursor.onsuccess = () => {
@@ -113,7 +118,7 @@ export function claimSnapshotOwner(userId: string | null) {
       if (!userId || !(entry.key === "worklog" ? validWorklogSnapshot(entry.value, userId, entry.value?.timezone) : validSnapshot(entry.value, userId, entry.value?.timezone))) entry.delete();
       entry.continue();
     };
-    done(meta.enabled && !quarantined());
+    done(meta.enabled && !blocked);
   });
 }
 
@@ -153,16 +158,39 @@ export function readTaskFence() {
   return transaction<Meta>((meta, _save, _snapshots, done) => done(meta));
 }
 
+function readSavedTasks(snapshots: IDBObjectStore, userId: string, timezone: string, done: (snapshot: TaskSnapshot | null, result: "hit" | "missing" | "rejected") => void) {
+  const key = JSON.stringify([userId, timezone]);
+  const request = snapshots.get(key);
+  request.onsuccess = () => {
+    const item = validSnapshot(request.result, userId, timezone);
+    if (!item && request.result !== undefined) snapshots.delete(key);
+    done(item, item ? "hit" : request.result === undefined ? "missing" : "rejected");
+  };
+}
+
+type TaskSnapshotRestore = {
+  enabled: boolean;
+  snapshot: TaskSnapshot | null;
+  result: "hit" | "missing" | "rejected" | "disabled" | "quarantined" | "owner-changed";
+};
+
+export function restoreTaskSnapshot(userId: string, timezone: string) {
+  return transaction<TaskSnapshotRestore>((meta, save, snapshots, done) => {
+    const blocked = quarantined();
+    const ownerChanged = meta.owner !== userId;
+    meta = reconcileOwner(meta, userId, save, snapshots, blocked);
+    if (blocked || !meta.enabled || ownerChanged) {
+      done({ enabled: meta.enabled && !blocked, snapshot: null, result: blocked ? "quarantined" : !meta.enabled ? "disabled" : "owner-changed" });
+      return;
+    }
+    readSavedTasks(snapshots, userId, timezone, (snapshot, result) => done({ enabled: true, snapshot, result }));
+  });
+}
+
 export function loadTaskSnapshot(userId: string, timezone: string) {
   return transaction<TaskSnapshot | null>((meta, _save, snapshots, done) => {
     if (meta.owner !== userId || !meta.enabled || quarantined()) { done(null); return; }
-    const key = JSON.stringify([userId, timezone]);
-    const request = snapshots.get(key);
-    request.onsuccess = () => {
-      const item = validSnapshot(request.result, userId, timezone);
-      if (!item) snapshots.delete(key);
-      done(item);
-    };
+    readSavedTasks(snapshots, userId, timezone, done);
   });
 }
 

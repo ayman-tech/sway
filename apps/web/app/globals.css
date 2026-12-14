@@ -168,6 +168,10 @@ body {
   overflow-x: clip;
 }
 
+html {
+  background: var(--background);
+}
+
 body {
   margin: 0;
   background: var(--background);

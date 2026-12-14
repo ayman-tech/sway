@@ -3,6 +3,20 @@ import "./globals.css";
 import { QueryProvider } from "@/components/query-provider";
 import { ThemeProvider } from "@/components/theme-provider";
 import { PwaProvider } from "@/components/pwa-provider";
+import { DASHBOARD_THEME_KEY, LANDING_THEME_KEY } from "@/lib/theme-preference";
+
+// Set the document theme while HTML is still being parsed, before React starts.
+const initializeTheme = `(() => {
+  let preference = "system";
+  try {
+    const key = location.pathname === "/" ? ${JSON.stringify(LANDING_THEME_KEY)} : ${JSON.stringify(DASHBOARD_THEME_KEY)};
+    const saved = localStorage.getItem(key);
+    if (saved === "dark" || saved === "light") preference = saved;
+  } catch {}
+  const dark = preference === "dark" || (preference === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  document.documentElement.dataset.themePreference = preference;
+})();`;
 
 export const metadata: Metadata = {
   applicationName: "Sway",
@@ -26,6 +40,7 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   initialScale: 1,
+  colorScheme: "light dark",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#f4f5f7" },
     { media: "(prefers-color-scheme: dark)", color: "#12161d" },
@@ -36,7 +51,10 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: initializeTheme }} />
+      </head>
       <body>
         <ThemeProvider>
           <PwaProvider>

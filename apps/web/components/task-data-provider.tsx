@@ -12,7 +12,7 @@ import type { TaskGroup } from "@/lib/types";
 import { measureTaskTiming } from "@/lib/request-deadline";
 import { SwayLogo } from "@/components/sway-logo";
 import { beginSnapshotMutation, claimSnapshotOwner, finishSnapshotMutation, IDLE_LIMIT, loadTaskSnapshot,
-  quarantineSnapshots, readSnapshotTicket, readTaskFence, saveTaskSnapshot, setSnapshotPreference,
+  quarantineSnapshots, readSnapshotTicket, readTaskFence, restoreTaskSnapshot, saveTaskSnapshot, setSnapshotPreference,
   type TaskSnapshot, type SnapshotTicket } from "@/lib/task-snapshots";
 
 type TaskData = {
@@ -65,6 +65,7 @@ export function TaskDataProvider({ children }: { children: React.ReactNode }) {
   const [authPending, setAuthPending] = useState(true);
   const [authError, setAuthError] = useState("");
   const [snapshot, setSnapshot] = useState<TaskSnapshot | null>(null);
+  const restoredTimezone = useRef<string | null>(null);
   const [timezone, setTimezone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
   const [locked, setLocked] = useState(true);
   const [online, setOnline] = useState(true);
@@ -107,16 +108,38 @@ export function TaskDataProvider({ children }: { children: React.ReactNode }) {
   const acceptSession = useCallback(async (next: Session | null) => {
     if (!mounted.current) return;
     const nextId = next?.user.id ?? null;
+    const previousId = identity.current;
     const epoch = ++generation.current;
     identity.current = nextId;
+    restoredTimezone.current = null;
     lock(); setSession(null); setSnapshot(null); setFetchedAt(null);
     await qc.cancelQueries();
     if (!mounted.current || epoch !== generation.current) return;
     qc.clear();
-    try { const enabled = await claimSnapshotOwner(nextId); if (epoch === generation.current) setCacheEnabledState(enabled); }
-    catch { quarantineSnapshots(); storageWarning(); }
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const started = performance.now();
+    try {
+      if (nextId) {
+        const restored = await restoreTaskSnapshot(nextId, zone);
+        if (!mounted.current || epoch !== generation.current) return;
+        restoredTimezone.current = zone;
+        setCacheEnabledState(restored.enabled);
+        setSnapshot(restored.snapshot);
+        setCacheWarning(restored.result === "quarantined" ? "Saved views were paused after a storage error. Enable them again to save a fresh copy." : "");
+        measureTaskTiming(`task-snapshot-${restored.result}`, started);
+      } else {
+        await claimSnapshotOwner(null);
+      }
+    } catch {
+      if (!mounted.current || epoch !== generation.current) return;
+      // A failed privacy purge still blocks saved views. An ordinary read failure is retryable.
+      if (!nextId || (previousId && previousId !== nextId)) quarantineSnapshots();
+      storageWarning();
+      measureTaskTiming("task-snapshot-storage-error", started);
+    }
     if (!mounted.current || epoch !== generation.current) return;
     loggingOut.current = false;
+    setTimezone(zone);
     setSession(next); setAuthPending(false);
     setAuthError(next ? "" : "Sign in to view your tasks.");
   }, [lock, qc, storageWarning]);
@@ -194,14 +217,14 @@ export function TaskDataProvider({ children }: { children: React.ReactNode }) {
   });
 
   useEffect(() => {
-    if (!session) return;
+    if (!session || restoredTimezone.current === timezone) return;
     const epoch = generation.current;
     const started = performance.now();
     let active = true;
     void loadTaskSnapshot(session.user.id, timezone).then((saved) => {
       if (active && epoch === generation.current && !writable.current) {
         setSnapshot(saved);
-        measureTaskTiming("snapshot-render-ready", started);
+        measureTaskTiming(saved ? "task-snapshot-hit" : "task-snapshot-missing", started);
       }
     }).catch(storageWarning);
     return () => { active = false; };
@@ -253,7 +276,11 @@ export function TaskDataProvider({ children }: { children: React.ReactNode }) {
       const idle = now - (hiddenAt.current ?? lastActivity.current) >= IDLE_LIMIT;
       hiddenAt.current = null; lastActivity.current = now;
       const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-      if (zone !== timezone) { lock(); generation.current++; setSnapshot(null); setFetchedAt(null); setTimezone(zone); return; }
+      if (zone !== timezone) {
+        lock(); generation.current++; restoredTimezone.current = null;
+        setSnapshot(null); setFetchedAt(null); setTimezone(zone);
+        return;
+      }
       scheduleResume(idle);
     };
     const visibility = () => { if (document.hidden) hiddenAt.current = Date.now(); else resume(); };
